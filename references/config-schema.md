@@ -1,0 +1,45 @@
+# `.claude/foundry/config.json` (per repo, local only)
+
+`/foundry:init` writes it. Keep it out of git with a line in the user's global gitignore, `.claude/foundry/`, and never commit it. Re-run init on every new clone.
+
+```json
+{
+  "version": 1,
+  "repo": "dashboard-shell",
+  "base": { "feature": "dev", "hotfix": "main", "release": { "from": "dev", "to": "main" } },
+  "gate": ["yarn lint", "yarn typecheck", "yarn test"],
+  "preview": { "command": "yarn dev", "url": "http://localhost:3000" },
+  "deploy": { "dev": "deploy-dev.yml", "prod": "deploy-prod.yml" },
+  "design": true,
+  "models": { "review-code": "opus" },
+  "skills": {
+    "spec": [], "design": [], "build": [], "verify": [],
+    "review-security": [], "review-code": [], "review-ux": [], "review-ui": [],
+    "research": []
+  },
+  "review": {
+    "required": true,
+    "via": "slack",
+    "channel": "#codereview",
+    "mention": "@channel",
+    "template": "{mention} Review please: {title} (#{number})\n{repo} · {type} → {base}\nWhat: {what}\nChecks: CI {ci} · reviewers {verdicts}\n{url}"
+  },
+  "merge": { "method": "squash", "backmerge_required": true }
+}
+```
+
+| Key | Meaning | When absent |
+|---|---|---|
+| `base` | where each job type branches from and opens its PR to; release direction | the repo's default branch for everything, no release flow |
+| `gate` | commands the verifier runs in order, from the worktree root | detected from the manifest at job start |
+| `preview` | how to run the app for the ux/ui reviewers and the verifier's criteria checks | reviewers work from the diff and the mockup only, and say so |
+| `deploy` | GitHub Actions workflow file per target, run with `gh workflow run <file> --ref <branch>` | deploy stops are skipped, and the job reports "no deploy configured" |
+| `design` | whether the design stage may run | `true` |
+| `models` | per-stage model override: `opus`, `sonnet`, `haiku`, `fable` or a full id | agent defaults |
+| `skills` | per-stage skill names, in order; one tool per layer | the stage uses only foundry's own agent |
+| `review` | how review is requested | open the PR and tell the user |
+| `merge` | method allowed by the repo's settings; whether a squashed release needs a back-merge | read from `gh api repos/{o}/{r}` at handover |
+
+Stage keys: `research spec design build verify review-security review-code review-ux review-ui review-compat review-data approve retro`.
+
+Template placeholders: `{mention} {title} {number} {repo} {type} {base} {what} {ci} {verdicts} {url} {version} {branch}`. `{what}` is the spec's one-line summary. `{verdicts}` looks like `security ✓ code ✓ ui ✓`.

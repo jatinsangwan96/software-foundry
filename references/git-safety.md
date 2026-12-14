@@ -1,0 +1,31 @@
+# Git safety
+
+These are not negotiable. Each line comes from a real failure.
+
+## Merging
+- A merge needs all three: (1) an approving review from another developer **submitted after the last commit's timestamp**, (2) green required checks, (3) the user's explicit yes at the merge stop. This holds even when the platform would allow more, for example an unprotected branch.
+- Foundry never approves a PR and never asks the PR author to approve their own PR.
+- Check approval freshness:
+  `gh pr view <n> --json reviews,commits --jq '{last: .commits[-1].committedDate, approvals: [.reviews[] | select(.state=="APPROVED") | .submittedAt]}'`
+  At least one approval must have a timestamp later than `last`.
+- Merge through `gh pr merge <n> --<method>` and never switch a local branch to do it. `gh pr merge` can fail locally when the base branch is checked out in another worktree. In that case use `gh api -X PUT repos/{o}/{r}/pulls/<n>/merge -f merge_method=<method>`.
+- Read the merge methods the repo allows before handover (decision point 9). If merge commits are off, a release dev → main is squashed and the back-merge main → dev is **required**. The release PR body says why.
+
+## Commands
+- Chain dependent steps with `&&`, never with `;`. (A failed `git add` followed by a commit made the wrong commit.)
+- Before every push, run `git -C <wt> show --stat HEAD`, or `git log --stat <base>..HEAD` for several commits, and confirm the files are the intended ones. Anything unexpected stops the push.
+- Never amend, rebase or force-push a commit that has been pushed. A fix is a follow-up commit. Use `--force-with-lease` only on a branch foundry created that has had no review yet, and say so.
+- Never `git add -A` or `git add .`. Name the paths. Never commit `.env*`, credentials, `*.local.*`, `.claude/foundry/` or `.claude/settings.local.json`.
+- Never bypass hooks (`--no-verify`) or signing.
+
+## The user's checkouts
+- Never switch branches, stash or reset in `repo_path`. All work happens in `~/.claude/foundry/worktrees/<id>-<slug>`, created with `git -C <repo_path> worktree add -b <branch> <wt> origin/<base>` after `git -C <repo_path> fetch origin <base>`.
+- Back-merges and releases use a temporary worktree, `~/.claude/foundry/worktrees/_tmp-<op>-<ts>`, that is removed afterwards with `git worktree remove`.
+- When a job ends, remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
+
+## Tool versions
+- The verifier records `node -v`, the package manager version, `python --version` and whatever the gate uses, and compares them with the versions CI pins (`.nvmrc`, `engines`, the workflow's `node-version`). A mismatch is reported as a warning. (A test passed on Node 22.22 and failed on CI's 22.23.)
+
+## Identity
+- Before the first commit in a worktree, confirm that `git config user.email` resolves (it inherits from the repo). Foundry never sets identity itself.
+- Before any `gh` write, check `gh auth status` and confirm that the active account can push to `remote`. If it can't, stop and tell the user which account to switch to.

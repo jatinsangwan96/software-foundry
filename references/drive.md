@@ -1,0 +1,59 @@
+# Driving a job
+
+This is how every orchestrator skill moves a job forward. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, and `board-schema.md` for every write.
+
+## Preflight (once per run)
+1. Read `<repo_path>/.claude/foundry/config.json`. If it is missing, stop and ask the user to run `/foundry:init`.
+2. **Skills readiness:** for each name in `config.skills`, check that it appears in this session's available-skills list. If one is missing, warn once ("<skill> is gone; <stage> falls back to foundry's own agent") and drop it for this run. Record what was used in `job.json.skills_used`.
+3. **Auth:** `gh auth status`. The active account must be able to push to `remote`. If it can't, stop with the exact `gh auth switch -u <account>` to run.
+
+## By status
+
+**intake** → write `request.md` (the user's words, verbatim, plus any tag or research flag). If `research` is set, go to **research**. Otherwise go to **spec**.
+
+**research** → dispatch `foundry:foundry-researcher` → `research.md` → **spec**.
+
+**spec** → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. Otherwise go to **plan**.
+
+**design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
+
+**plan** (a stop) → set `waiting_on: you` and `wait: "Approve the plan"`.
+- Show the user: the summary, the version, the branch, the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`).
+- Run any interactive skill mapped to `spec` or `design` here, in the user's session.
+- AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
+- **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.
+- **Approve**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
+
+**build** → `mkdir J/round-N`. Resume or dispatch the builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
+
+**verify** → dispatch `foundry:foundry-verifier` with the gate and preview. FAIL: log `failed-round`. If `rework_rounds < 2`, increment it and go to **build** with N+1. If not, go to **approve**. PASS: go to **review**.
+
+**review** → choose the reviewers (loop.md § selection) and dispatch them all in one message. Wait for every one. Update `rounds` chips as each lands. Any CHANGES: log `failed-round`, then apply the same round cap as verify. All PASS: go to **approve**.
+
+**approve** → dispatch `foundry:foundry-approver`. APPROVE: go to **pr**. ESCALATE: go to **escalated**.
+
+**escalated** (a stop) → show the decision's question. AskUserQuestion: **Rework with my instruction** (write `round-N+1/rework.md`, log `overrule` or `rework`, reset `rework_rounds`, then **build**) / **Open as draft PR anyway** (log `overrule`, then **pr** as a draft) / **Abandon**.
+
+**pr** (first entry):
+1. Dispatch `foundry:foundry-retro` (pre-PR). Show each proposed lesson and ask about each one (AskUserQuestion, multiSelect). Apply the approved lessons:
+   - codebase: the builder adds it as a separate commit in the worktree. Resume it with the exact snippet.
+   - working-style: append to `~/.claude/rules/working-style.md` (create it with a `# Working style` heading if it is missing).
+   - agent: append to `H/lessons/<agent>.md`.
+2. `git -C <wt> log --stat <base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
+3. Open the PR to `base` per decision point 4, with the label from the repo rules if any. Use `--draft` when the user chose a draft. Record `pr`.
+4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `wait: "Draft: /foundry:publish when ready"` and stop.
+5. Set `waiting_on: other` and `wait: "Review by another developer · #<n>"`.
+
+**pr** (later entries, from `/foundry:status`):
+- Pull new review comments and CHANGES_REQUESTED reviews since the last pull: `gh pr view <n> --json reviews,comments` and `gh api repos/{o}/{r}/pulls/<n>/comments`. If any exist, write `round-N+1/human-review.md` (each comment with its file:line and author), log `human-review`, reset `rework_rounds`, and go to **build**. After that round passes the approver, push it (no new PR) and reply in the review thread.
+- If an approval is newer than the last commit and the required checks are green (`gh pr checks <n>`), go to **merge**.
+- If CI failed: treat the failure log as a verify FAIL. Write `round-N+1/verify.md` with the failing job's output and go to **build**.
+
+**merge** (a stop) → `waiting_on: you`. Re-check approval freshness and CI right now. AskUserQuestion with the choices **Merge** / **Not yet**. On **Merge**, merge (git-safety § merging) and go to **deploy-dev** for a feature or **deploy-prod** for a hotfix. On **Not yet**, log `stop-no` and leave it.
+
+**deploy-dev / deploy-prod** (a stop) → if config has no deploy entry for the target, say "no deploy configured" and go straight to the next status. Otherwise AskUserQuestion with **Deploy** / **Not now**. On **Deploy**: run `gh workflow run <file> --ref <base>`, then follow it with `gh run watch` and report the result. A feature goes to **on-dev**. A hotfix gets tagged (`gh release create v<version> --target <base>` if the rules say to tag) and goes to **live-awaiting-backmerge**.
+
+**on-dev / live / live-awaiting-backmerge / done / abandoned** → when the job first enters one of these, run the closing retro (only interventions since pre-PR). Its codebase lessons are appended to `H/repos/<repo>/pending-rules.md` because the PR has merged, and the next job's spec picks them up. Remove the worktree when the job enters on-dev, live-awaiting-backmerge or abandoned.
+
+## Every transition
+Update `job.json`, then `board.json` (with chips and files), then print one line: `<id> <title>: <old> → <new>`. At a stop or a wait, print the job's state and what moves it on.
