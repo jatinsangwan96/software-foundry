@@ -1,6 +1,8 @@
 # `.claude/foundry/config.json` (per repo, local only)
 
-`/foundry:init` writes it. Keep it out of git with a line in the user's global gitignore, `.claude/foundry/`, and never commit it. Re-run init on every new clone.
+`/foundry:init` writes it. Keep it out of git with a line in the user's global gitignore, `.claude/foundry/`, and never commit it.
+
+**Where it lives:** `<repo_path>/.claude/foundry/config.json`, where `repo_path` is the repo's main checkout, never a linked worktree: `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`. Every worktree of a repo (foundry's own, or the user's) therefore shares the one file, so run init once per clone, from any of its worktrees. Never read the config relative to the current directory.
 
 ```json
 {

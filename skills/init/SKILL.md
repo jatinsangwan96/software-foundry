@@ -1,16 +1,16 @@
 ---
 name: init
-description: Set foundry up in the current repo. Detects the gate, base branches, deploy workflows, merge settings and the skills enabled here, asks only what it cannot read, and writes .claude/foundry/config.json (kept out of git). Run once per clone.
+description: Set foundry up in the current repo. Detects the gate, base branches, deploy workflows, merge settings and the skills enabled here, asks only what it cannot read, and writes .claude/foundry/config.json (kept out of git). Run once per clone; every worktree of the clone shares it.
 argument-hint: "[--refresh]"
 disable-model-invocation: true
 ---
 
 # /foundry:init
 
-Write `.claude/foundry/config.json` for this repo, following `${CLAUDE_PLUGIN_ROOT}/references/config-schema.md`. Foundry writes nothing else into the repo.
+Write `<repo_path>/.claude/foundry/config.json` for this repo, following `${CLAUDE_PLUGIN_ROOT}/references/config-schema.md`. Foundry writes nothing else into the repo.
 
 ## 1. Locate
-- `git rev-parse --show-toplevel` gives `repo_path`. The repo name comes from `gh repo view --json name,owner,defaultBranchRef`.
+- `repo_path` is the main checkout, even when init runs in a linked worktree: `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"` (config-schema § Where it lives). The repo name comes from `gh repo view --json name,owner,defaultBranchRef`.
 - If a config exists and `--refresh` was not passed, show it and ask whether to refresh. A refresh keeps every value the user set and proposes changes only for what has drifted.
 
 ## 2. Detect (read, don't ask)
@@ -31,8 +31,8 @@ List every skill enabled in this session, from user plugins and the repo's own, 
 Use AskUserQuestion, at most four questions per call, and only for gaps. Always ask about **review**: required? via which chat app (slack is built in)? which channel? which mention? Then show the default template. Ask about models only if the user wants overrides (offer "use defaults").
 
 ## 5. Write
-- `mkdir -p .claude/foundry` and write `config.json` (the whole file, via a temp file and `mv`).
-- Make sure it is ignored. Run `git check-ignore -q .claude/foundry/config.json`. If it is not ignored, add `.claude/foundry/` to the user's global excludes file (`git config --global core.excludesFile`) on the user's yes. Never add it to the repo's `.gitignore`.
+- `mkdir -p <repo_path>/.claude/foundry` and write `config.json` there (the whole file, via a temp file and `mv`).
+- Make sure it is ignored. Run `git -C <repo_path> check-ignore -q .claude/foundry/config.json`. If it is not ignored, add `.claude/foundry/` to the user's global excludes file (`git config --global core.excludesFile`) on the user's yes. Never add it to the repo's `.gitignore`.
 - Make sure `~/.claude/foundry/{jobs,repos,lessons,worktrees}` exist. Create `board.json` (`{"version":1,"jobs":[]}`) and `backlog.md` (`# Backlog`) if they are missing.
 
 ## 6. Report
