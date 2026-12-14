@@ -1,7 +1,7 @@
 ---
 name: new
 description: Start a foundry job in the current repo from a request, and drive it through spec, design, build, verify, review and approval to a pull request, stopping for you at the plan, merge and deploy.
-argument-hint: "[--hotfix] [--research] [--tag @someone] [--later] <request>"
+argument-hint: "[--hotfix] [--research] [--tag @a,@b] [--later] <request>"
 disable-model-invocation: true
 ---
 
@@ -19,7 +19,7 @@ Read these first. They are the contract for this run:
 ## 1. Parse
 - `--later`: append `- [ ] (<repo>) [hotfix]? <request>` to `~/.claude/foundry/backlog.md`, confirm, and stop.
 - `--hotfix` sets the type to hotfix. With no flag, ask with AskUserQuestion whether this is a **feature** or a **hotfix** (one question). If the request clearly describes a production bug, recommend hotfix.
-- `--research` sets `research: true`. `--tag @x` sets `tag`, which replaces the config's mention in the review request.
+- `--research` sets `research: true`. `--tag @a,@b` sets `tag` to that list of names. They are mentioned in the review request in place of the config's `review.reviewers`; the channel-wide ping in the template is still sent.
 
 ## 2. Create the job (intake)
 - Repo: `repo_path` is the main checkout, `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"` (config-schema § Where it lives), and `gh repo view --json name,nameWithOwner`.
