@@ -23,8 +23,8 @@
     "required": true,
     "via": "slack",
     "channel": "#codereview",
-    "mention": "@channel",
-    "template": "{mention} Review please: {title} (#{number})\n{repo} · {type} → {base}\nWhat: {what}\nChecks: CI {ci} · reviewers {verdicts}\n{url}"
+    "reviewers": [],
+    "template": "@channel {reviewers} Review please: {title} (#{number})\n{repo} · {type} → {base}\nWhat: {what}\nChecks: CI {ci} · reviewers {verdicts}\n{url}"
   },
   "merge": { "method": "squash", "backmerge_required": true }
 }
@@ -44,4 +44,14 @@
 
 Stage keys: `research spec design build verify review-security review-code review-ux review-ui review-compat review-data approve retro`.
 
-Template placeholders: `{mention} {title} {number} {repo} {type} {base} {what} {ci} {verdicts} {url} {version} {branch}`. `{what}` is the spec's one-line summary. `{verdicts}` looks like `security ✓ code ✓ ui ✓`.
+Template placeholders: `{reviewers} {title} {number} {repo} {type} {base} {what} {ci} {verdicts} {url} {version} {branch}`. `{what}` is the spec's one-line summary. `{verdicts}` looks like `security ✓ code ✓ ui ✓`.
+
+**Who gets mentioned.** The channel-wide ping is literal text in the template (`@channel` or
+`@here`), so it is always sent. `{reviewers}` adds named people on top: the job's `tag` (set with
+`/foundry:new --tag @a,@b`) when there is one, otherwise `review.reviewers`, a list of names that
+is empty by default. When both are empty, `{reviewers}` renders as nothing and takes one adjacent
+space with it, so `@channel {reviewers} Review please` becomes `@channel Review please`.
+
+**Older configs (0.1.x)** have `review.mention` and `{mention}`. Read `mention` as part of the
+template's text: `@channel`/`@here` stays a literal ping, and a person's name is read as
+`reviewers: [name]`. `/foundry:init --refresh` rewrites the config in the new shape.

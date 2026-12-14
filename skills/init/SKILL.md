@@ -28,7 +28,7 @@ List every skill enabled in this session, from user plugins and the repo's own, 
 **Readiness check**, per mapped skill: **ready**, **needs setup** (give the exact step, for example a DESIGN.md that `/impeccable document` would create, or labels a setup skill creates; run it only on the user's yes, because it writes into the repo), or **skipped** (the stage falls back to foundry's own agent). Show a table.
 
 ## 4. Ask only what could not be read
-Use AskUserQuestion, at most four questions per call, and only for gaps. Always ask about **review**: required? via which chat app (slack is built in)? which channel? which mention? Then show the default template. Ask about models only if the user wants overrides (offer "use defaults").
+Use AskUserQuestion, at most four questions per call, and only for gaps. Always ask about **review**: required? via which chat app (slack is built in)? which channel? which people to mention by default (optional; none is the default, and `--tag` names them per job)? Then show the default template, which always opens with `@channel`. Ask about models only if the user wants overrides (offer "use defaults").
 
 ## 5. Write
 - `mkdir -p <repo_path>/.claude/foundry` and write `config.json` there (the whole file, via a temp file and `mv`).

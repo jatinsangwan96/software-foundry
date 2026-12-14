@@ -45,7 +45,7 @@ To override a stage's model for one repo, use the config's `models` block.
 | Command | Does |
 |---|---|
 | `/foundry:init` | Detects the repo's setup, maps your enabled skills to stages, and writes `.claude/foundry/config.json` (kept local) |
-| `/foundry:new <request>` | Starts a job and drives it to a PR. Flags: `--hotfix`, `--research`, `--tag @x`, `--later` |
+| `/foundry:new <request>` | Starts a job and drives it to a PR. Flags: `--hotfix`, `--research`, `--tag @a,@b`, `--later` |
 | `/foundry:next` | Takes the next request from `~/.claude/foundry/backlog.md` |
 | `/foundry:status` | Checks every job against GitHub, moves each one forward, and asks about what is waiting on you |
 | `/foundry:rework <id> <instruction>` | Starts a new round with your instruction |

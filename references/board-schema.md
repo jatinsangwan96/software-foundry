@@ -43,7 +43,7 @@
   "rounds": [{ "n": 1, "verify": "PASS", "reviews": { "security": "PASS", "code": "CHANGES" } }],
   "builder_agent": "agent id from this session, or null",
   "skills_used": { "build": ["..."] },
-  "tag": null,
+  "tag": [],
   "research": false,
   "parent": null,
   "children": [],
