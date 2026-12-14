@@ -1,0 +1,89 @@
+# Board and job files
+
+## Folders
+
+```
+~/.claude/foundry/
+  board.json                     summary of every job (the orchestrator writes it, the dashboard reads it)
+  backlog.md                     intake queue (see intake/backlog.md)
+  index.html                     dashboard, copied from the plugin by /foundry:board
+  lessons/<agent>.md             approved agent lessons
+  repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
+  repos/<repo>/pending-rules.md  codebase lessons approved after a PR opened; the next job applies them
+  worktrees/<id>-<slug>/         builder checkout, removed when the job ends
+  jobs/<id>-<slug>/
+    job.json  request.md  research.md  spec.md  design.md  mockup.html
+    round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md
+    decision.md  retro.md
+```
+
+`<repo>` is the origin remote's repository name, without the owner or `.git`. `<id>` is three digits, one more than the highest id in `board.json`. `<slug>` is kebab-case and at most five words.
+
+## job.json
+
+```json
+{
+  "id": "007",
+  "slug": "notes-search",
+  "title": "Notes search",
+  "repo": "my-app",
+  "repo_path": "/abs/path/to/the/user's/checkout",
+  "remote": "owner/name",
+  "type": "feature",
+  "status": "build",
+  "waiting_on": null,
+  "wait": null,
+  "base": "dev",
+  "branch": "feat/3.27.0_notes-search",
+  "version": "3.27.0",
+  "worktree": "~/.claude/foundry/worktrees/007-notes-search",
+  "pr": { "number": 381, "url": "...", "draft": false },
+  "round": 1,
+  "rework_rounds": 0,
+  "rounds": [{ "n": 1, "verify": "PASS", "reviews": { "security": "PASS", "code": "CHANGES" } }],
+  "builder_agent": "agent id from this session, or null",
+  "skills_used": { "build": ["..."] },
+  "tag": null,
+  "research": false,
+  "parent": null,
+  "children": [],
+  "interventions": [],
+  "created": "ISO-8601",
+  "updated": "ISO-8601"
+}
+```
+
+### status (one value; dashboard column in brackets)
+
+`intake` [Intake] → `research` [Spec] → `spec` [Spec] → `design` [Design] → `plan` [Plan, waiting on you] → `build` [Build] → `verify` [Build] → `review` [Review] → `approve` [Approve] → `escalated` [Approve, waiting on you] → `pr` [Human review] → `merge` [Human review, waiting on you] → `deploy-dev` [On dev, waiting on you] → `on-dev` [On dev] → `live` [Live] → `live-awaiting-backmerge` [Live, waiting on you] → `done` [Done] · `abandoned` [Done]
+
+A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
+
+`waiting_on` is `"you"`, `"other"` (a human reviewer, CI or another job) or `null`. `wait` is the one-line reason the board shows.
+
+## board.json
+
+```json
+{
+  "version": 1,
+  "updated": "ISO-8601",
+  "jobs": [
+    {
+      "id": "007", "slug": "notes-search", "title": "Notes search", "repo": "my-app",
+      "type": "feature", "status": "review", "waiting_on": null, "wait": null, "note": "reviewers, round 2",
+      "version": "3.27.0", "pr": "#381", "interventions": 1,
+      "rounds": [["P","P","X","P","X"], ["P","P",".","P","."]],
+      "files": ["spec.md", "round-1/verify.md", "round-1/review-code.md"],
+      "parent": null, "children": [], "updated": "ISO-8601"
+    }
+  ]
+}
+```
+
+`rounds` holds chips in this order: verifier, security, code, ux, ui, then compat and data if they ran. `P` means PASS, `X` means CHANGES or FAIL, `.` means still running, and `-` means the reviewer did not run. `files` lists the paths relative to the job folder, which the dashboard opens when you click.
+
+## Writing rules
+
+- Update `job.json` first, then its entry in `board.json`. Write each one whole: read it, change it, write a temporary file, then `mv` it over the original. Never edit a file in place with sed.
+- Every write sets `updated`.
+- Parent and child fields exist from phase 1 so that phase 3 can add to them without a migration. In phase 1 they stay `null` and `[]`.

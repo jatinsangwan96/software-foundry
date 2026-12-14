@@ -1,0 +1,87 @@
+# foundry
+
+A generic software factory for Claude Code. It turns a request into a reviewed pull request. It merges and deploys only when you say yes, and it learns from every time you step in.
+
+Foundry carries no rules of its own. At fixed **decision points**, such as the base branch, the branch format, the version, the gate commands, review standards and deploy, it reads what the repo you are in says: its CLAUDE.md and `.claude/rules/`. Where the repo says nothing, it falls back to generic defaults.
+
+## Install
+
+```sh
+claude plugin marketplace add jatinsangwan96/nexus
+claude plugin install foundry@jatinsangwan
+```
+
+Then, in a repo: `/foundry:init`.
+
+## The loop
+
+```
+SHAPE   intake → research? → spec → design (UI only) → ◆ you approve the plan
+BUILD   build → verify → reviewers in parallel → approver   (max 2 rework rounds, then escalate)
+SHIP    pull request → review request (per repo config) → human review → ◆ merge? → ◆ deploy?
+```
+
+Every stage is a subagent with one input folder and one output file. Agents get their context from files, never from the conversation. The orchestrator is the command you ran, and it is the only writer of the board.
+
+| Agent | Model | Writes |
+|---|---|---|
+| foundry-researcher | opus | `research.md` |
+| foundry-spec-writer | opus | `spec.md` |
+| foundry-designer | opus | `design.md`, `mockup.html` |
+| foundry-builder | opus | commits in its own worktree, `build.md` |
+| foundry-verifier | sonnet | `verify.md` |
+| foundry-review-security | opus | `review-security.md` |
+| foundry-review-code | sonnet | `review-code.md` |
+| foundry-review-ux / -ui | sonnet | `review-ux.md`, `review-ui.md` (UI changes only) |
+| foundry-review-compat | sonnet | `review-compat.md` (published packages) |
+| foundry-review-data | sonnet | `review-data.md` (schemas, migrations, queues) |
+| foundry-approver | opus | `decision.md` |
+| foundry-retro | sonnet | `retro.md` with proposed lessons |
+
+To override a stage's model for one repo, use the config's `models` block.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/foundry:init` | Detects the repo's setup, maps your enabled skills to stages, and writes `.claude/foundry/config.json` (kept local) |
+| `/foundry:new <request>` | Starts a job and drives it to a PR. Flags: `--hotfix`, `--research`, `--tag @x`, `--later` |
+| `/foundry:next` | Takes the next request from `~/.claude/foundry/backlog.md` |
+| `/foundry:status` | Checks every job against GitHub, moves each one forward, and asks about what is waiting on you |
+| `/foundry:rework <id> <instruction>` | Starts a new round with your instruction |
+| `/foundry:publish <id>` | Marks a draft PR ready and sends the review request |
+| `/foundry:release` | Releases the integration branch to production in one PR, then merges, tags, back-merges and deploys |
+| `/foundry:backmerge` | Merges production back into the integration branch |
+| `/foundry:abandon <id>` | Stops a job and runs its retro |
+| `/foundry:board` | Opens the local board at `http://127.0.0.1:4170` |
+
+## What foundry writes where
+
+- **Your repo:** the job's code, plus any rule edits you approved from the retro, all through the job's PR. Also `.claude/foundry/config.json`, which stays out of git. No plan files, no lessons folders and no settings entries.
+- **`~/.claude/foundry/`:** `board.json`, `backlog.md`, `jobs/`, `worktrees/`, `repos/<repo>/plans/` and `lessons/<agent>.md`.
+- **`~/.claude/rules/working-style.md`:** lessons about how you like to work, loaded in every repo.
+
+## Safety
+
+Foundry never merges on its own. A merge needs three things: an approval from another developer that is newer than the last commit, green CI, and your yes. It never touches your checkouts, because every job works in its own worktree. Before every push it checks `git show --stat`, and it never amends a pushed commit. See [`references/git-safety.md`](references/git-safety.md).
+
+## Layout
+
+```
+.claude-plugin/plugin.json
+skills/<command>/SKILL.md      one skill per command
+agents/foundry-*.md            13 stage agents
+references/                    loop, drive, decision points, config schema, git safety, board schema,
+                               intake/backlog, notify/slack
+dashboard/index.html           the board
+```
+
+## Roadmap
+
+1. Pilot: one repo, the full loop, release, back-merge, backlog, board and retro
+2. Range: a repo with no UI, a package, a repo with no rules
+3. Multi-repo: parent and child jobs
+4. GitHub Issues intake; scheduled runs with no one watching
+5. Model adapters for other providers
+
+MIT licensed.

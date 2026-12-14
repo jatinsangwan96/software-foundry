@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foundry</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#686868,#a0a0a0);--line:light-dark(#d9d9d9,#2c2c2c);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff3b5c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}
+header{display:flex;gap:8px 20px;flex-wrap:wrap;align-items:baseline;padding:12px 16px;border-top:8px solid var(--ink);border-bottom:2px solid var(--ink)}
+header b{font-weight:800;font-size:20px;letter-spacing:-.01em}
+header span{color:var(--grey);font-size:14px}
+header .you{color:var(--red);font-weight:700}
+header select{margin-inline-start:auto;font:inherit;font-size:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:6px 8px;min-height:36px}
+.err{color:var(--red);font-weight:700}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,1fr);overflow-x:auto;min-height:calc(100vh - 140px)}
+.col{border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:8px}
+.col h2{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--grey);display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.04em}
+.jc{all:unset;box-sizing:border-box;cursor:pointer;display:block;border:1.5px solid var(--line);background:var(--bg);padding:9px;font-size:13px;line-height:1.35}
+.jc:hover,.jc:focus-visible{border-color:var(--ink)}.jc:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.jc.you{border:2px solid var(--red)}.jc.other{border-style:dashed;border-color:var(--grey)}
+.jc .t{font-weight:700;font-size:14px;display:block;margin:2px 0}
+.meta{color:var(--grey);font-size:12px;display:block}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:0 5px;border:1px solid currentColor;margin-inline-end:4px}
+.tag.hot{color:var(--red)}
+.wait{display:block;margin-top:6px;font-size:12px;font-weight:700}
+.jc.you .wait{color:var(--red)}.jc.other .wait{color:var(--grey)}
+.rounds{display:grid;gap:3px;margin-top:6px}
+.rrow{display:flex;gap:3px;align-items:center;font-size:11px;color:var(--grey)}
+.chip{display:inline-grid;place-items:center;width:18px;height:18px;font-size:10px;font-weight:700;border:1.5px solid var(--ink)}
+.chip.P{background:var(--ink);color:var(--bg)}.chip.X{background:var(--red);border-color:var(--red);color:#fff}.chip.pend{color:var(--grey);border-color:var(--grey)}.chip.skip{border-style:dotted;border-color:var(--line);color:var(--line)}
+.legend{font-size:13px;color:var(--grey);padding:8px 16px;margin:0;border-top:1px solid var(--line)}
+.legend .chip{width:16px;height:16px;vertical-align:middle}
+.empty{padding:40px 16px;color:var(--grey);max-width:60ch}
+dialog{border:2px solid var(--ink);padding:0;width:min(1000px,94vw);height:min(720px,88vh);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.4)}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line)}
+button.b{font:600 14px system-ui,sans-serif;background:none;color:var(--ink);border:1px solid var(--line);padding:8px 12px;min-height:40px;cursor:pointer}
+button.b:focus-visible{outline:2px solid var(--red)}
+.rbody{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);height:calc(100% - 58px)}
+.rbody nav{display:flex;flex-direction:column;gap:4px;padding:10px;border-right:1px solid var(--line);overflow:auto}
+.rbody nav button{text-align:left;font-weight:400;font-size:13px}.rbody nav button[aria-current]{border-color:var(--ink);font-weight:700}
+.rbody pre{margin:0;padding:14px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;overflow:auto}
+@media(max-width:640px){.rbody{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rbody nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><b>foundry</b><span id="summary">loading…</span><span id="err" class="err"></span>
+<select id="repo" aria-label="Filter by repo"><option value="">all repos</option></select></header>
+<main class="board" id="cols" aria-live="polite"></main>
+<p class="legend">Chips per round: <span class="chip P">V</span> verifier, then <span class="chip P">S</span> security, <span class="chip P">C</span> code, <span class="chip P">U</span> ux, <span class="chip P">I</span> ui, <span class="chip P">K</span> compat, <span class="chip P">D</span> data. Filled = PASS, <span class="chip X">C</span> red = CHANGES or FAIL, <span class="chip pend">C</span> outlined = running, dotted = did not run. Red card = waiting on you; dashed = waiting on someone else.</p>
+<dialog id="reader" aria-labelledby="rtitle">
+<div class="rhead"><b id="rtitle"></b><button type="button" class="b" id="rclose">Close</button></div>
+<div class="rbody"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
+</dialog>
+<script>
+const COLS=[['Intake',['intake']],['Spec',['research','spec']],['Design',['design']],['Plan',['plan']],['Build',['build','verify']],['Review',['review']],['Approve',['approve','escalated']],['Human review',['pr','merge']],['On dev',['deploy-dev','on-dev']],['Live',['deploy-prod','live','live-awaiting-backmerge']],['Done',['done','abandoned']]];
+const CHIPS=['V','S','C','U','I','K','D'],NAMES={V:'verifier',S:'security',C:'code',U:'ux',I:'ui',K:'compat',D:'data'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let board={jobs:[]},last='',cur=null;
+const chip=(v,k)=>{const cls=v==='P'?'P':v==='X'?'X':v==='-'?'skip':'pend';const st=v==='P'?'PASS':v==='X'?'CHANGES':v==='-'?'did not run':'running';return `<span class="chip ${cls}" title="${NAMES[k]}: ${st}">${k}</span>`};
+const card=j=>`<button type="button" class="jc ${j.waiting_on==='you'?'you':j.waiting_on==='other'?'other':''}" data-id="${esc(j.id)}">
+<span class="meta">${esc(j.repo)} · ${esc(j.id)}</span><span class="t">${esc(j.title)}</span>
+<span><span class="tag${j.type==='hotfix'?' hot':''}">${esc(j.type)}</span>${j.version?`<span class="tag">${esc(j.version)}</span>`:''}${j.pr?`<span class="tag">${esc(j.pr)}</span>`:''}${j.status==='abandoned'?'<span class="tag">abandoned</span>':''}</span>
+${(j.rounds||[]).length?`<span class="rounds">${j.rounds.map((r,i)=>`<span class="rrow">R${i+1} ${r.map((v,x)=>chip(v,CHIPS[x])).join('')}</span>`).join('')}</span>`:''}
+${j.wait?`<span class="wait">${esc(j.wait)}</span>`:j.note?`<span class="meta" style="margin-top:6px">${esc(j.note)}</span>`:''}
+<span class="meta" style="margin-top:4px">interventions ${Number(j.interventions)||0}</span></button>`;
+function render(){
+  const f=document.getElementById('repo').value,js=board.jobs.filter(j=>!f||j.repo===f);
+  const repos=[...new Set(board.jobs.map(j=>j.repo))].sort(),sel=document.getElementById('repo');
+  if(sel.options.length-1!==repos.length)sel.innerHTML='<option value="">all repos</option>'+repos.map(r=>`<option${r===f?' selected':''}>${esc(r)}</option>`).join('');
+  const open=js.filter(j=>!['done','abandoned'].includes(j.status));
+  const you=open.filter(j=>j.waiting_on==='you').length,other=open.filter(j=>j.waiting_on==='other').length;
+  document.getElementById('summary').innerHTML=`${open.length} open · <span class="${you?'you':''}">${you} waiting on you</span> · ${other} on someone else`;
+  const el=document.getElementById('cols');
+  if(!board.jobs.length){el.innerHTML='<p class="empty">No jobs yet. Run <code>/foundry:init</code> in a repo, then <code>/foundry:new &lt;request&gt;</code>.</p>';return}
+  el.innerHTML=COLS.map(([name,st])=>{const c=js.filter(j=>st.includes(j.status)).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));return `<section class="col"><h2><span>${name}</span><span>${c.length||''}</span></h2>${c.map(card).join('')}</section>`}).join('');
+}
+async function poll(){
+  try{const r=await fetch('board.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const t=await r.text();document.getElementById('err').textContent='';if(t!==last){last=t;board=JSON.parse(t);render()}}
+  catch(e){document.getElementById('err').textContent='board.json unreadable ('+e.message+')'}
+}
+const rd=document.getElementById('reader'),rf=document.getElementById('rfiles'),rt=document.getElementById('rtext');
+async function show(f){
+  for(const b of rf.children)b.toggleAttribute('aria-current',b.dataset.f===f);
+  rt.textContent='loading…';
+  try{const r=await fetch(`jobs/${encodeURIComponent(cur.id+'-'+cur.slug)}/${f.split('/').map(encodeURIComponent).join('/')}`,{cache:'no-store'});rt.textContent=r.ok?await r.text():`(${r.status}) not found`}catch(e){rt.textContent=String(e)}
+}
+document.getElementById('cols').addEventListener('click',e=>{const b=e.target.closest('.jc');if(!b)return;cur=board.jobs.find(j=>j.id===b.dataset.id);if(!cur)return;
+  document.getElementById('rtitle').textContent=`${cur.id} · ${cur.title}`;
+  const files=['job.json',...(cur.files||[]).filter(x=>x!=='job.json')];
+  rf.innerHTML=files.map(f=>`<button type="button" class="b" data-f="${esc(f)}">${esc(f)}</button>`).join('');
+  rd.showModal();show(files.includes('spec.md')?'spec.md':'job.json')});
+rf.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&cur)show(b.dataset.f)});
+document.getElementById('rclose').addEventListener('click',()=>rd.close());
+document.getElementById('repo').addEventListener('change',render);
+poll();setInterval(poll,2000);
+</script>
+</body>
+</html>
