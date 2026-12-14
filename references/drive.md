@@ -3,7 +3,7 @@
 This is how every orchestrator skill moves a job forward. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, and `board-schema.md` for every write.
 
 ## Preflight (once per run)
-1. Read `<repo_path>/.claude/foundry/config.json`. If it is missing, stop and ask the user to run `/foundry:init`.
+1. Read `<repo_path>/.claude/foundry/config.json`. `repo_path` is always the main checkout (config-schema § Where it lives), so the file is the same from every worktree. If it is missing, stop and ask the user to run `/foundry:init`.
 2. **Skills readiness:** for each name in `config.skills`, check that it appears in this session's available-skills list. If one is missing, warn once ("<skill> is gone; <stage> falls back to foundry's own agent") and drop it for this run. Record what was used in `job.json.skills_used`.
 3. **Auth:** `gh auth status`. The active account must be able to push to `remote`. If it can't, stop with the exact `gh auth switch -u <account>` to run.
 

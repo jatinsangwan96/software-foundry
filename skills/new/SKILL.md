@@ -22,7 +22,7 @@ Read these first. They are the contract for this run:
 - `--research` sets `research: true`. `--tag @x` sets `tag`, which replaces the config's mention in the review request.
 
 ## 2. Create the job (intake)
-- Repo: `git rev-parse --show-toplevel` and `gh repo view --json name,nameWithOwner`.
+- Repo: `repo_path` is the main checkout, `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"` (config-schema § Where it lives), and `gh repo view --json name,nameWithOwner`.
 - Id: one more than the highest id in `~/.claude/foundry/board.json`, three digits. The slug comes from the request.
 - Write `J/job.json` (`J` = `~/.claude/foundry/jobs/<id>-<slug>`) with status `intake`, base from the config's `base[type]`, and `parent: null, children: []`. Add the job to `board.json`.
 
