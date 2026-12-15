@@ -1,6 +1,6 @@
 {
   "name": "foundry",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "A generic software factory. It turns a request into a reviewed pull request through file-driven agents (spec, design, build, verify, review, approve), stops for you three times a job (plan, merge, deploy), and learns from every time you step in. It reads each repo's own rules and carries none of its own.",
   "author": { "name": "Jatin Sangwan", "url": "https://github.com/jatinsangwan96" },
   "homepage": "https://github.com/jatinsangwan96/software-foundry",

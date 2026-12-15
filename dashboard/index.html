@@ -1,101 +1,346 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>foundry</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foundry</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="Foundry board: every job, every stage, what waits on you.">
+<script>document.documentElement.dataset.theme=localStorage.getItem("foundry-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Saira+Condensed:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#686868,#a0a0a0);--line:light-dark(#d9d9d9,#2c2c2c);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff3b5c)}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}
-header{display:flex;gap:8px 20px;flex-wrap:wrap;align-items:baseline;padding:12px 16px;border-top:8px solid var(--ink);border-bottom:2px solid var(--ink)}
-header b{font-weight:800;font-size:20px;letter-spacing:-.01em}
-header span{color:var(--grey);font-size:14px}
-header .you{color:var(--red);font-weight:700}
-header select{margin-inline-start:auto;font:inherit;font-size:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:6px 8px;min-height:36px}
-.err{color:var(--red);font-weight:700}
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,1fr);overflow-x:auto;min-height:calc(100vh - 140px)}
-.col{border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:8px}
-.col h2{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--grey);display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.04em}
-.jc{all:unset;box-sizing:border-box;cursor:pointer;display:block;border:1.5px solid var(--line);background:var(--bg);padding:9px;font-size:13px;line-height:1.35}
-.jc:hover,.jc:focus-visible{border-color:var(--ink)}.jc:focus-visible{outline:2px solid var(--red);outline-offset:2px}
-.jc.you{border:2px solid var(--red)}.jc.other{border-style:dashed;border-color:var(--grey)}
-.jc .t{font-weight:700;font-size:14px;display:block;margin:2px 0}
-.meta{color:var(--grey);font-size:12px;display:block}
-.tag{display:inline-block;font-size:11px;font-weight:700;padding:0 5px;border:1px solid currentColor;margin-inline-end:4px}
-.tag.hot{color:var(--red)}
-.wait{display:block;margin-top:6px;font-size:12px;font-weight:700}
-.jc.you .wait{color:var(--red)}.jc.other .wait{color:var(--grey)}
-.rounds{display:grid;gap:3px;margin-top:6px}
-.rrow{display:flex;gap:3px;align-items:center;font-size:11px;color:var(--grey)}
-.chip{display:inline-grid;place-items:center;width:18px;height:18px;font-size:10px;font-weight:700;border:1.5px solid var(--ink)}
-.chip.P{background:var(--ink);color:var(--bg)}.chip.X{background:var(--red);border-color:var(--red);color:#fff}.chip.pend{color:var(--grey);border-color:var(--grey)}.chip.skip{border-style:dotted;border-color:var(--line);color:var(--line)}
-.legend{font-size:13px;color:var(--grey);padding:8px 16px;margin:0;border-top:1px solid var(--line)}
-.legend .chip{width:16px;height:16px;vertical-align:middle}
-.empty{padding:40px 16px;color:var(--grey);max-width:60ch}
-dialog{border:2px solid var(--ink);padding:0;width:min(1000px,94vw);height:min(720px,88vh);background:var(--bg);color:var(--ink)}
-dialog::backdrop{background:rgb(0 0 0/.4)}
-.rhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line)}
-button.b{font:600 14px system-ui,sans-serif;background:none;color:var(--ink);border:1px solid var(--line);padding:8px 12px;min-height:40px;cursor:pointer}
-button.b:focus-visible{outline:2px solid var(--red)}
-.rbody{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);height:calc(100% - 58px)}
-.rbody nav{display:flex;flex-direction:column;gap:4px;padding:10px;border-right:1px solid var(--line);overflow:auto}
-.rbody nav button{text-align:left;font-weight:400;font-size:13px}.rbody nav button[aria-current]{border-color:var(--ink);font-weight:700}
-.rbody pre{margin:0;padding:14px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;overflow:auto}
-@media(max-width:640px){.rbody{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rbody nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}}
+/* Container Yard: stages are painted bays on the yard floor; each job is a corrugated container
+   with a stencilled box number and a white manifest placard. Containers wear their repo's paint
+   (repo also written on the door). A yellow box is your call; striped door bars mean escalated. */
+:root{
+ --cw:248px;
+ --ground:#d3d5d3;--ground2:#c8cbc9;--paint:#868d92;--ink:#161a1d;--dim:#4f565c;--line:#aeb3b6;
+ --placard:#fbfbf8;--gate:#23292e;--gate-ink:#f1f3f4;--gate-dim:#b9c1c7;
+ --you:#f4c300;--you-ink:#141100;--alarm:#bd2f10;--other:#5d6670;--focus:#0a58b8;
+ --r0:#1f5a8c;--r1:#8b3a26;--r2:#5d5e6b;--r3:#2f6b3a;
+ --done:#5a5d61;
+ --stc:"Saira Stencil One",Impact,"Arial Narrow",sans-serif;--sc:"Saira Condensed","Arial Narrow",Arial,sans-serif;
+ --mono:"Space Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+[data-theme=dark]{
+ --ground:#16191b;--ground2:#1b1f22;--paint:#9da5aa;--ink:#e9ecee;--dim:#a8b0b6;--line:#3a4146;
+ --placard:#20262a;--gate:#0c0e10;--gate-ink:#eef1f3;--gate-dim:#a7b0b7;
+ --you:#f5c816;--you-ink:#141100;--alarm:#ff6a40;--other:#9aa4ae;--focus:#68b6ff;
+ --r0:#245f93;--r1:#8a3b28;--r2:#585a69;--r3:#2f6a3b;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;color:var(--ink);font:14px/1.3 var(--sc);-webkit-font-smoothing:antialiased;
+ background:radial-gradient(var(--ground2) 1px,transparent 1.5px) 0 0/7px 7px,var(--ground)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* gate office */
+.top{flex:none;display:flex;flex-wrap:nowrap;align-items:stretch;gap:0;background:var(--gate);color:var(--gate-ink)}
+.top>*{display:flex;align-items:center;padding:10px 18px;border-right:1px solid #ffffff1f}
+.mark{gap:12px}
+.mark h1{font:400 34px/1 var(--stc);letter-spacing:.02em}
+.mark span{font:700 11px var(--mono);color:var(--gate-dim);letter-spacing:.08em;text-transform:uppercase;line-height:1.2}
+.cnt{gap:22px}
+.cnt div{display:flex;flex-direction:column;font:600 11px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--gate-dim)}
+.cnt b{font:700 24px/1 var(--mono);color:var(--gate-ink)}
+.cnt .you{padding:4px 10px;margin:-4px 0;border-radius:2px;outline:1.5px solid var(--gate-dim)}
+[data-you=true] .cnt .you{background:var(--you);color:var(--you-ink);outline-color:var(--you)}
+[data-you=true] .cnt .you b{color:var(--you-ink)}
+.where{flex-direction:column;align-items:flex-start!important;justify-content:center;gap:2px;font:600 11px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--gate-dim)}
+#pos{font:700 15px var(--mono);letter-spacing:0;text-transform:none;color:var(--gate-ink)}
+#pos b{font-weight:700}
+.ctl{margin-left:auto;gap:14px;flex-wrap:nowrap;min-width:0;border-right:0!important}
+@media (max-width:1400px){.top>*{padding:10px 12px}.mark span{display:none}.cnt{gap:14px}.ctl{gap:10px}.rf,#theme{padding:0 7px}}
+#filter{display:flex;gap:4px}
+.rf,#theme{height:30px;padding:0 10px;font:600 13px var(--sc);letter-spacing:.06em;color:var(--gate-dim);border:1.5px solid #ffffff38;border-radius:2px}
+.rf:hover,#theme:hover{color:var(--gate-ink);border-color:var(--gate-dim)}
+.rf[aria-pressed=true]{background:var(--gate-ink);color:var(--gate);border-color:var(--gate-ink)}
+#live{display:flex;flex-direction:column;font:400 11px var(--mono);color:var(--gate-dim);line-height:1.3}
+#live .lv{font:700 11px var(--sc);letter-spacing:.16em;text-transform:uppercase;color:var(--gate-ink)}
+#live[data-s=off] .lv{color:var(--gate);background:var(--you);padding:0 4px;align-self:flex-start}
+#none{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:4;max-width:44ch;padding:18px 22px;background:var(--placard);border:2px solid var(--ink);font:500 15px/1.4 var(--sc);text-align:center}
+#none code{font:700 13px var(--mono)}
+
+/* yard: painted bay lines, bay number stencilled on the ground */
+#yard{position:relative;flex:1;min-height:0}
+#board{height:100%;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scroll-padding-inline:56px}
+#board:focus-visible{outline-offset:-3px}
+#cols{display:flex;height:100%;width:max-content;padding:0 56px}
+.col{flex:0 0 var(--cw);width:var(--cw);display:flex;flex-direction:column;min-height:0;scroll-snap-align:start;border-left:3px dashed var(--paint);padding:0 12px}
+.col:last-child{border-right:3px dashed var(--paint)}
+.ch{flex:none;display:flex;align-items:flex-end;gap:10px;padding:14px 2px 10px;border-bottom:3px solid var(--paint)}
+.ch .no{font:400 40px/.8 var(--stc);color:var(--dim)}
+.ch h2{font:700 17px/1 var(--sc);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .n{margin-left:auto;font:700 13px var(--mono);color:var(--dim)}
+.has-you .ch{border-bottom-color:var(--you)}
+.cb{flex:1;min-height:0;overflow-y:auto;padding:14px 0;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
+
+/* container: corrugated walls, corner castings, stencilled number, a manifest placard */
+.card{--rp:var(--r2);--box:var(--rp);--box-ink:#fff;position:relative;display:block;width:100%;padding:6px 8px 8px;color:var(--ink);border-radius:1px;
+ background:linear-gradient(90deg,rgb(0 0 0/.35) 0 6px,transparent 6px calc(100% - 6px),rgb(0 0 0/.35) 0),repeating-linear-gradient(90deg,var(--box) 0 5px,color-mix(in srgb,var(--box) 82%,#000) 5px 8px);
+ box-shadow:0 3px 0 rgb(0 0 0/.25)}
+.card::before,.card::after{content:"";position:absolute;width:8px;height:8px;background:rgb(0 0 0/.55);top:0}
+.card::before{left:0}.card::after{right:0}
+.card:hover{box-shadow:0 3px 0 rgb(0 0 0/.25),0 0 0 2px var(--ink)}
+.card:active{transform:translateY(2px);box-shadow:0 1px 0 rgb(0 0 0/.25)}
+.r-0{--rp:var(--r0)}.r-1{--rp:var(--r1)}.r-2{--rp:var(--r2)}.r-3{--rp:var(--r3)}
+.no2{display:flex;align-items:baseline;gap:8px;white-space:nowrap;padding:0 4px 5px;color:var(--box-ink);text-shadow:0 1px 0 rgb(0 0 0/.4)}
+.no2 .bx{font:400 19px/1 var(--stc);letter-spacing:.04em}
+.no2 .rp{min-width:0;font:700 12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.no2 .ag{margin-left:auto;font:700 12px var(--mono)}
+.pl{display:block;padding:7px 9px 8px;background:var(--placard);border-radius:1px;--cp-bg:var(--ink);--cp-fg:var(--placard)}
+.t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:700 17px/1.15 var(--sc)}
+.kv{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;font:400 11px/1.5 var(--mono);color:var(--dim)}
+.kv .hot{font-weight:700;color:var(--alarm);letter-spacing:.08em}
+.m{display:block;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font:500 14px/1.25 var(--sc);color:var(--dim);text-wrap:pretty}
+.rds{display:flex;flex-direction:column;gap:3px;margin-top:7px}
+.rd{display:flex;align-items:center;gap:2px}
+.rn{width:24px;font:700 10px var(--mono);color:var(--dim)}
+.chip{width:18px;height:16px;display:grid;place-items:center;font:700 10px/1 var(--mono)}
+.c-p{background:var(--cp-bg);color:var(--cp-fg)}
+.c-x{background:repeating-linear-gradient(45deg,transparent 0 2px,color-mix(in srgb,var(--alarm) 30%,transparent) 2px 4px);border:2px solid var(--alarm);color:var(--alarm)}
+.c-r{border:2px dashed var(--dim);color:var(--ink)}
+.c-n{color:var(--dim)}
+.iv{display:block;margin-top:6px;font:700 11px var(--mono);color:var(--ink)}
+
+/* your call: the box is yellow, the placard says so */
+.k-you{--box:var(--you);--box-ink:var(--you-ink);box-shadow:0 4px 0 var(--you-ink),0 0 0 2px var(--you-ink)}
+.k-you .no2{text-shadow:none}
+.k-you .pl{border:2px solid var(--you-ink)}
+.call{display:block;margin:-7px -9px 7px;padding:4px 9px;background:var(--you-ink);color:var(--you);font:400 14px/1.1 var(--stc);letter-spacing:.1em}
+.k-you .m{border-top:0;padding-top:0;font:700 15px/1.25 var(--sc);color:var(--ink)}
+.s-escalated .call{background:repeating-linear-gradient(-45deg,var(--you-ink) 0 8px,var(--alarm) 8px 16px)}
+.s-escalated .call span{background:var(--you-ink);padding:0 5px}
+/* someone else: parked, sealed, faded */
+.k-other .pl{border-left:6px solid var(--other)}
+.k-other .m b{display:inline-block;font:700 11px var(--mono);letter-spacing:.06em;padding:0 4px;margin-right:5px;color:var(--placard);background:var(--other)}
+/* done: paint weathered to a dark neutral grey, a hint of the repo livery left; white stencil stays >= 6:1 */
+.done .card{--box:color-mix(in srgb,var(--rp) 25%,var(--done))}
+[data-theme=dark] .done .card{--box:color-mix(in srgb,var(--r2) 55%,var(--ground))}
+.done .card{background:linear-gradient(90deg,rgb(0 0 0/.25) 0 6px,transparent 6px calc(100% - 6px),rgb(0 0 0/.25) 0),var(--box);box-shadow:none}
+.done .t{font-size:15px}
+.s-abandoned .t{text-decoration:line-through;color:var(--dim)}
+
+/* consolidated shipment: a bill of lading, not a box */
+.grp{display:block;width:100%;padding:9px 10px;background:var(--placard);border:1.5px solid var(--ink);border-radius:1px;box-shadow:4px 4px 0 var(--line)}
+.grp:hover{box-shadow:4px 4px 0 var(--dim)}
+.grp .gh{display:flex;justify-content:space-between;font:700 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;border-bottom:1.5px solid var(--ink);padding-bottom:5px}
+.grp .gh .ag{text-transform:none}
+.grp .t{margin-top:5px;font-size:16px}
+.grp .kv{margin-bottom:6px}
+.grp .tb{display:block;font:400 11px var(--mono)}
+.grp .tr{display:grid;grid-template-columns:30px 1fr auto;gap:6px;align-items:baseline;padding:3px 0;border-top:1px dotted var(--dim)}
+.grp .tr>:nth-child(2){color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grp .tr>:last-child{font:700 13px var(--sc)}
+.grp .tr.you>:last-child span{background:var(--you);color:var(--you-ink);padding:0 4px}
+.empty{padding:22px 10px;text-align:center;border:2px dashed var(--line);font:600 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.empty small{display:block;margin-top:3px;font:400 11px var(--mono);letter-spacing:0;text-transform:none}
+
+/* straddle carriers: big edge buttons over a fade, shown only toward more yard */
+.edge{position:absolute;top:0;bottom:0;width:48px;z-index:3;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.edge.l{left:0;background:linear-gradient(90deg,color-mix(in srgb,var(--ground) 85%,transparent),transparent)}
+.edge.r{right:0;background:linear-gradient(-90deg,color-mix(in srgb,var(--ground) 85%,transparent),transparent)}
+#yard.can-l .edge.l,#yard.can-r .edge.r{opacity:1;pointer-events:auto}
+.nav{width:40px;height:88px;display:grid;place-items:center;background:var(--gate);color:var(--gate-ink);font:700 20px var(--mono);border-radius:2px;box-shadow:0 3px 0 rgb(0 0 0/.3)}
+.nav:hover{background:var(--ink);color:var(--ground)}
+/* manifest reader: a job's files */
+#reader{width:min(1040px,94vw);height:min(760px,88vh);padding:0;border:2px solid var(--ink);border-radius:2px;background:var(--placard);color:var(--ink)}
+#reader::backdrop{background:rgb(0 0 0/.5)}
+.rh{display:flex;align-items:center;justify-content:space-between;gap:12px;height:52px;padding:0 10px 0 16px;background:var(--gate);color:var(--gate-ink)}
+.rh h2{font:400 22px/1 var(--stc);letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rclose,#rfiles button{height:34px;padding:0 12px;border:1.5px solid currentColor;border-radius:2px;font:600 13px var(--sc);letter-spacing:.06em}
+.rb{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);height:calc(100% - 52px)}
+#rfiles{display:flex;flex-direction:column;gap:4px;padding:10px;overflow:auto;border-right:1.5px solid var(--line)}
+#rfiles button{text-align:left;border-color:var(--line);font:400 12px var(--mono);letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+#rfiles button[aria-current=true]{border-color:var(--ink);font-weight:700;background:var(--ground)}
+#rtext{margin:0;padding:14px 16px;overflow:auto;white-space:pre-wrap;font:13px/1.55 var(--mono)}
+@media (max-width:700px){.rb{grid-template-columns:1fr;grid-template-rows:auto 1fr}#rfiles{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1.5px solid var(--line)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header><b>foundry</b><span id="summary">loading…</span><span id="err" class="err"></span>
-<select id="repo" aria-label="Filter by repo"><option value="">all repos</option></select></header>
-<main class="board" id="cols" aria-live="polite"></main>
-<p class="legend">Chips per round: <span class="chip P">V</span> verifier, then <span class="chip P">S</span> security, <span class="chip P">C</span> code, <span class="chip P">U</span> ux, <span class="chip P">I</span> ui, <span class="chip P">K</span> compat, <span class="chip P">D</span> data. Filled = PASS, <span class="chip X">C</span> red = CHANGES or FAIL, <span class="chip pend">C</span> outlined = running, dotted = did not run. Red card = waiting on you; dashed = waiting on someone else.</p>
+<header class="top">
+ <div class="mark"><h1>Foundry</h1><span>Job<br>yard</span></div>
+ <div class="cnt" aria-label="Counts">
+  <div><b id="cOpen">0</b>Open</div>
+  <div class="you"><b id="cYou">0</b>Your call</div>
+  <div><b id="cOther">0</b>On someone else</div>
+ </div>
+ <div class="where">In view<span id="pos" aria-live="polite"></span></div>
+ <div class="ctl">
+  <div id="filter" role="group" aria-label="Filter by repo"></div>
+  <span id="live" role="status"></span>
+  <button type="button" id="theme"><span aria-hidden="true">&#9680;</span> <span class="tv">Dark</span></button>
+ </div>
+</header>
+<div id="yard">
+ <p id="none" hidden>No jobs yet. Run <code>/foundry:init</code> in a repo, then <code>/foundry:new &lt;request&gt;</code>.</p>
+ <div class="edge l"><button type="button" class="nav" id="prev" aria-label="Scroll bays left">&lsaquo;</button></div>
+ <div id="board" tabindex="0" role="region" aria-label="Container yard, 11 bays, scrolls sideways; shift + wheel or arrow keys"><div id="cols"></div></div>
+ <div class="edge r"><button type="button" class="nav" id="next" aria-label="Scroll bays right">&rsaquo;</button></div>
+</div>
 <dialog id="reader" aria-labelledby="rtitle">
-<div class="rhead"><b id="rtitle"></b><button type="button" class="b" id="rclose">Close</button></div>
-<div class="rbody"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
+ <header class="rh"><h2 id="rtitle"></h2><button type="button" id="rclose">Close</button></header>
+ <div class="rb"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
 </dialog>
 <script>
-const COLS=[['Intake',['intake']],['Spec',['research','spec']],['Design',['design']],['Plan',['plan']],['Build',['build','verify']],['Review',['review']],['Approve',['approve','escalated']],['Human review',['pr','merge']],['On dev',['deploy-dev','on-dev']],['Live',['deploy-prod','live','live-awaiting-backmerge']],['Done',['done','abandoned']]];
-const CHIPS=['V','S','C','U','I','K','D'],NAMES={V:'verifier',S:'security',C:'code',U:'ux',I:'ui',K:'compat',D:'data'};
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let board={jobs:[]},last='',cur=null;
-const chip=(v,k)=>{const cls=v==='P'?'P':v==='X'?'X':v==='-'?'skip':'pend';const st=v==='P'?'PASS':v==='X'?'CHANGES':v==='-'?'did not run':'running';return `<span class="chip ${cls}" title="${NAMES[k]}: ${st}">${k}</span>`};
-const card=j=>`<button type="button" class="jc ${j.waiting_on==='you'?'you':j.waiting_on==='other'?'other':''}" data-id="${esc(j.id)}">
-<span class="meta">${esc(j.repo)} · ${esc(j.id)}</span><span class="t">${esc(j.title)}</span>
-<span><span class="tag${j.type==='hotfix'?' hot':''}">${esc(j.type)}</span>${j.version?`<span class="tag">${esc(j.version)}</span>`:''}${j.pr?`<span class="tag">${esc(j.pr)}</span>`:''}${j.status==='abandoned'?'<span class="tag">abandoned</span>':''}</span>
-${(j.rounds||[]).length?`<span class="rounds">${j.rounds.map((r,i)=>`<span class="rrow">R${i+1} ${r.map((v,x)=>chip(v,CHIPS[x])).join('')}</span>`).join('')}</span>`:''}
-${j.wait?`<span class="wait">${esc(j.wait)}</span>`:j.note?`<span class="meta" style="margin-top:6px">${esc(j.note)}</span>`:''}
-<span class="meta" style="margin-top:4px">interventions ${Number(j.interventions)||0}</span></button>`;
-function render(){
-  const f=document.getElementById('repo').value,js=board.jobs.filter(j=>!f||j.repo===f);
-  const repos=[...new Set(board.jobs.map(j=>j.repo))].sort(),sel=document.getElementById('repo');
-  if(sel.options.length-1!==repos.length)sel.innerHTML='<option value="">all repos</option>'+repos.map(r=>`<option${r===f?' selected':''}>${esc(r)}</option>`).join('');
-  const open=js.filter(j=>!['done','abandoned'].includes(j.status));
-  const you=open.filter(j=>j.waiting_on==='you').length,other=open.filter(j=>j.waiting_on==='other').length;
-  document.getElementById('summary').innerHTML=`${open.length} open · <span class="${you?'you':''}">${you} waiting on you</span> · ${other} on someone else`;
-  const el=document.getElementById('cols');
-  if(!board.jobs.length){el.innerHTML='<p class="empty">No jobs yet. Run <code>/foundry:init</code> in a repo, then <code>/foundry:new &lt;request&gt;</code>.</p>';return}
-  el.innerHTML=COLS.map(([name,st])=>{const c=js.filter(j=>st.includes(j.status)).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));return `<section class="col"><h2><span>${name}</span><span>${c.length||''}</span></h2>${c.map(card).join('')}</section>`}).join('');
+const rc = r => "r-" + ([...new Set(B.jobs.map(j => j.repo))].sort().indexOf(r) % 4);
+const V = {
+  head: (n, i, js) => `<header class="ch"><span class="no">${pad2(i + 1)}</span><h2>${n}</h2><span class="n">${js.length}</span></header>`,
+  empty: (n, i) => `<div class="empty">${i === 10 ? "Nothing shipped" : "Bay empty"}<small>no boxes at ${n.toLowerCase()}</small></div>`,
+  card: (j, s) => btn(j, rc(j.repo), `<span class="no2"><span class="bx">${j.id}</span><span class="rp">${esc(j.repo)}</span><span class="ag">${age(j)}</span></span>
+    <span class="pl">${kind(j) === "you" ? `<span class="call"><span>${j.status === "escalated" ? "Escalated · your call" : "Your call"}</span></span>` : ""}${ttl(j)}
+    <span class="kv">${j.type === "hotfix" ? `<span class="hot">HOTFIX</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${partOf(j)}</span>` : ""}</span>
+    ${msg(j) ? `<span class="m">${kind(j) === "other" ? "<b>SEALED</b>" : ""}${esc(msg(j))}</span>` : ""}
+    ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}</span>`),
+  group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${j.id}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
+    <span class="kv"><span>cross-repo, from ${esc(j.repo)}</span>${intv(j) ? `<span>${intv(j)}</span>` : ""}</span>
+    <span class="tb">${kids(j).map(c => `<span class="tr ${c.k}"><span>${c.id}</span><span>${esc(c.repo)}</span><span><span>${c.stage}</span></span></span>`).join("")}</span>`)
+};
+/* ---- shared board engine: data, ages, filter, theme, fixed-width horizontal board ---- */
+/* No sample data: the board shows only what board.json says. */
+const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["build","verify"]],["Review",["review"]],["Approve",["approve","escalated"]],["Human review",["pr","merge"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
+const REV = ["verifier","security","code","ux","ui","compat","data"];
+const CHIP = {P:["p","✓","pass"],X:["x","✕","changes"],".":["r","•","running"],"-":["n","–","did not run"]};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pad2 = n => String(n).padStart(2, "0");
+let B = {version: 1, updated: null, jobs: []}, repo = localStorage.getItem("foundry-repo") || "all", last = "", live = false;
+
+const stageOf = st => STAGES.findIndex(s => s[1].includes(st));
+const byId = id => B.jobs.find(j => j.id === id);
+const kind = j => j.waiting_on === "you" ? "you" : j.waiting_on === "other" ? "other" : "";
+const msg = j => j.wait || j.note || "";
+const done = j => stageOf(j.status) === 10;
+function age(j) {
+  const m = Math.max(0, Math.round((Date.parse(B.updated) - Date.parse(j.updated)) / 60000));
+  return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
 }
-async function poll(){
-  try{const r=await fetch('board.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const t=await r.text();document.getElementById('err').textContent='';if(t!==last){last=t;board=JSON.parse(t);render()}}
-  catch(e){document.getElementById('err').textContent='board.json unreadable ('+e.message+')'}
+const ver = j => [j.version && "v" + j.version, j.pr].filter(Boolean).join(" · ");
+const intv = j => j.interventions > 0 ? j.interventions + (j.interventions === 1 ? " intervention" : " interventions") : "";
+function partOf(j) {
+  const p = j.parent && byId(j.parent);
+  return p ? `${p.id} · part ${p.children.indexOf(j.id) + 1}/${p.children.length}` : (j.parent ? j.parent : "");
 }
-const rd=document.getElementById('reader'),rf=document.getElementById('rfiles'),rt=document.getElementById('rtext');
-async function show(f){
-  for(const b of rf.children)b.toggleAttribute('aria-current',b.dataset.f===f);
-  rt.textContent='loading…';
-  try{const r=await fetch(`jobs/${encodeURIComponent(cur.id+'-'+cur.slug)}/${f.split('/').map(encodeURIComponent).join('/')}`,{cache:'no-store'});rt.textContent=r.ok?await r.text():`(${r.status}) not found`}catch(e){rt.textContent=String(e)}
+function rounds(j, tag = "R") {
+  return j.rounds.map((r, i) => `<span class="rd"><span class="rn">${tag}${i + 1}</span>${r.map((s, k) => {
+    const c = CHIP[s] || CHIP["-"]; return `<span class="chip c-${c[0]}" title="${REV[k]}: ${c[2]}">${c[1]}</span>`;
+  }).join("")}</span>`).join("");
 }
-document.getElementById('cols').addEventListener('click',e=>{const b=e.target.closest('.jc');if(!b)return;cur=board.jobs.find(j=>j.id===b.dataset.id);if(!cur)return;
-  document.getElementById('rtitle').textContent=`${cur.id} · ${cur.title}`;
-  const files=['job.json',...(cur.files||[]).filter(x=>x!=='job.json')];
-  rf.innerHTML=files.map(f=>`<button type="button" class="b" data-f="${esc(f)}">${esc(f)}</button>`).join('');
-  rd.showModal();show(files.includes('spec.md')?'spec.md':'job.json')});
-rf.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&cur)show(b.dataset.f)});
-document.getElementById('rclose').addEventListener('click',()=>rd.close());
-document.getElementById('repo').addEventListener('change',render);
-poll();setInterval(poll,2000);
+function label(j) {
+  const w = kind(j) === "you" ? "Waiting on you: " + msg(j) : kind(j) === "other" ? "Waiting on someone else: " + msg(j) : msg(j);
+  const rs = j.rounds.map((r, i) => `round ${i + 1} ` + r.map((s, k) => REV[k] + " " + (CHIP[s] || CHIP["-"])[2]).join(", ")).join("; ");
+  return [j.id, j.title, j.repo, j.type === "hotfix" ? "hotfix" : "", j.status, w, ver(j), age(j) + " old", intv(j), partOf(j) && "part of " + partOf(j), rs].filter(Boolean).join(". ");
+}
+const btn = (j, cls, inner) => `<button type="button" class="card ${cls} k-${kind(j) || "none"} s-${j.status}${j.type === "hotfix" ? " hot" : ""}" data-id="${esc(j.id)}" aria-label="${esc(label(j))}">${inner}</button>`;
+function kids(j) {
+  return j.children.map(id => { const c = byId(id); return c ? {id, repo: c.repo, stage: STAGES[stageOf(c.status)]?.[0] || c.status, k: kind(c)} : {id, repo: "", stage: "unknown", k: ""}; });
+}
+const gbtn = (j, inner) => `<button type="button" class="grp" data-id="${esc(j.id)}" aria-label="${esc(`Cross-repo job ${j.id}, ${j.title}, ${j.repo}, ${msg(j)}. Children: ` + kids(j).map(c => `${c.id} ${c.repo} at ${c.stage}`).join("; ") + (intv(j) ? ". " + intv(j) : ""))}">${inner}</button>`;
+const ttl = j => `<span class="t" title="${esc(j.title)}">${esc(j.title)}</span>`;
+const ORDER = {you: 0, other: 1, "": 2};
+const sortJobs = js => js.sort((a, b) => ORDER[kind(a)] - ORDER[kind(b)] || Date.parse(b.updated) - Date.parse(a.updated));
+
+function render() {
+  const all = B.jobs, open = all.filter(j => !done(j));
+  const repos = [...new Set(all.map(j => j.repo))].sort();
+  if (repo !== "all" && !repos.includes(repo)) repo = "all";
+  $("#cOpen").textContent = open.length;
+  $("#cYou").textContent = open.filter(j => kind(j) === "you").length;
+  $("#cOther").textContent = open.filter(j => kind(j) === "other").length;
+  document.body.dataset.you = open.some(j => kind(j) === "you");
+  $("#filter").innerHTML = ["all", ...repos].map(r => `<button type="button" class="rf" data-r="${esc(r)}" aria-pressed="${r === repo}">${r === "all" ? "All repos" : esc(r)}</button>`).join("");
+  const vis = all.filter(j => repo === "all" || j.repo === repo);
+  const tops = [...document.querySelectorAll(".cb")].map(c => c.scrollTop);
+  $("#cols").innerHTML = STAGES.map((s, i) => {
+    const js = sortJobs(vis.filter(j => stageOf(j.status) === i));
+    const body = js.length ? js.map(j => j.children.length ? V.group(j) : V.card(j, s)).join("") : V.empty(s[0], i);
+    return `<section class="col${i === 10 ? " done" : ""}${js.length ? "" : " is-empty"}${js.some(j => kind(j) === "you") ? " has-you" : ""}" aria-label="${s[0]}, ${js.length} ${js.length === 1 ? "job" : "jobs"}">${V.head(s[0], i, js)}<div class="cb">${body}</div></section>`;
+  }).join("");
+  document.querySelectorAll(".cb").forEach((c, i) => c.scrollTop = tops[i] || 0);
+  const d = B.updated ? new Date(B.updated) : null;
+  $("#live").dataset.s = live ? "live" : "off";
+  $("#live").innerHTML = live ? `<span class="lv">Live</span> <span class="lt">${d ? `updated ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : "no updates yet"}</span>`
+    : `<span class="lv">Offline</span> <span class="lt">board.json unreadable</span>`;
+  $("#none").hidden = !(live && !all.length);
+  edges();
+}
+function tick() {
+  fetch("board.json", {cache: "no-store"}).then(r => r.ok ? r.json() : Promise.reject())
+    .then(b => { live = true; B = b && Array.isArray(b.jobs) ? b : {version: 1, updated: null, jobs: []}; }, () => { live = false; })
+    .finally(() => { const k = JSON.stringify(B) + live; if (k !== last) { last = k; render(); } });
+}
+
+/* theme: explicit choice in localStorage wins, else the OS preference */
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function theme() {
+  const t = localStorage.getItem("foundry-theme") || (mq.matches ? "dark" : "light");
+  document.documentElement.dataset.theme = t;
+  const b = $("#theme"); b.setAttribute("aria-label", `Switch to ${t === "dark" ? "light" : "dark"} theme`);
+  b.querySelector(".tv").textContent = t === "dark" ? "Switch to light" : "Switch to dark";
+}
+mq.addEventListener("change", theme);
+
+/* board: one fixed column width, scrolls sideways in its own container */
+const bd = $("#board"), yard = $("#yard");
+const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+function step() { const c = bd.querySelectorAll(".col"); return c.length > 1 ? c[1].offsetLeft - c[0].offsetLeft : 240; }
+let tgt = null; /* successive key presses add up instead of cancelling a running smooth scroll */
+function go(dx) {
+  tgt = Math.max(0, Math.min(bd.scrollWidth - bd.clientWidth, (tgt ?? bd.scrollLeft) + dx));
+  bd.scrollTo({left: tgt, behavior: smooth()});
+}
+bd.addEventListener("scrollend", () => tgt = null);
+function edges() {
+  const max = bd.scrollWidth - bd.clientWidth, l = bd.scrollLeft;
+  yard.classList.toggle("can-l", l > 2); yard.classList.toggle("can-r", l < max - 2);
+  $("#prev").disabled = l <= 2; $("#next").disabled = l >= max - 2;
+  const r = bd.getBoundingClientRect(), cs = [...bd.querySelectorAll(".col")].map(c => c.getBoundingClientRect());
+  let a = cs.findIndex(c => c.left >= r.left - 1), z = cs.findLastIndex(c => c.right <= r.right + 1);
+  if (a < 0) a = 0; if (z < a) z = a;
+  $("#pos").innerHTML = a === 0 && z === cs.length - 1 ? `All <b>${cs.length}</b> stages` : `Stages <b>${a + 1}–${z + 1}</b> of ${cs.length}`;
+  V.edges && V.edges(a, z, l, max);
+}
+bd.addEventListener("scroll", () => requestAnimationFrame(edges), {passive: true});
+addEventListener("resize", edges);
+let acc = 0; /* shift + wheel: add up the deltas, move one column per ~notch, so snapping never swallows it */
+bd.addEventListener("wheel", e => { if (!e.shiftKey || e.deltaX || !e.deltaY) return; e.preventDefault(); acc += e.deltaY; if (Math.abs(acc) >= 40) { go(Math.sign(acc) * step()); acc = 0; } }, {passive: false});
+bd.addEventListener("scrollend", () => acc = 0);
+bd.addEventListener("keydown", e => {
+  const s = step(), w = Math.max(s, Math.floor(bd.clientWidth / s) * s);
+  const m = {ArrowRight: s, ArrowLeft: -s, PageDown: w, PageUp: -w, End: 1e5, Home: -1e5}[e.key];
+  if (m === undefined || (e.target !== bd && (e.key === "Home" || e.key === "End"))) return;
+  e.preventDefault(); go(m);
+});
+$("#prev").onclick = () => go(-Math.max(step(), Math.floor(bd.clientWidth / step()) * step()));
+$("#next").onclick = () => go(Math.max(step(), Math.floor(bd.clientWidth / step()) * step()));
+$("#filter").onclick = e => { const b = e.target.closest(".rf"); if (!b) return; repo = b.dataset.r; localStorage.setItem("foundry-repo", repo); render(); };
+$("#theme").onclick = () => { localStorage.setItem("foundry-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark"); theme(); };
+/* click a box: read its files (job.json plus the files board.json lists) */
+const rd = $("#reader"), rf = $("#rfiles"), rt = $("#rtext");
+let cur = null;
+async function show(f) {
+  for (const b of rf.children) b.setAttribute("aria-current", b.dataset.f === f);
+  rt.textContent = "loading…";
+  try {
+    const r = await fetch(`jobs/${encodeURIComponent(cur.id + "-" + cur.slug)}/${f.split("/").map(encodeURIComponent).join("/")}`, {cache: "no-store"});
+    rt.textContent = r.ok ? await r.text() : `(${r.status}) not found`;
+  } catch (err) { rt.textContent = String(err); }
+}
+$("#cols").onclick = e => {
+  const c = e.target.closest(".card,.grp"); if (!c) return;
+  cur = byId(c.dataset.id); if (!cur) return;
+  $("#rtitle").textContent = `${cur.id} · ${cur.title}`;
+  const files = ["job.json", ...(cur.files || []).filter(x => x !== "job.json")];
+  rf.innerHTML = files.map(f => `<button type="button" data-f="${esc(f)}">${esc(f)}</button>`).join("");
+  rd.showModal(); show(files.includes("spec.md") ? "spec.md" : "job.json");
+};
+rf.onclick = e => { const b = e.target.closest("button"); if (b && cur) show(b.dataset.f); };
+$("#rclose").onclick = () => rd.close();
+theme(); render(); tick(); setInterval(tick, 2000);
+
 </script>
 </body>
 </html>
