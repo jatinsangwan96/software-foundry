@@ -13,13 +13,14 @@ These are not negotiable. Each line comes from a real failure.
 
 ## Commands
 - Chain dependent steps with `&&`, never with `;`. (A failed `git add` followed by a commit made the wrong commit.)
-- Before every push, run `git -C <wt> show --stat HEAD`, or `git log --stat <base>..HEAD` for several commits, and confirm the files are the intended ones. Anything unexpected stops the push.
+- Before every push, run `git -C <wt> show --stat HEAD`, or `git log --stat origin/<base>..HEAD` for several commits, and confirm the files are the intended ones. Anything unexpected stops the push.
 - Never amend, rebase or force-push a commit that has been pushed. A fix is a follow-up commit. Use `--force-with-lease` only on a branch foundry created that has had no review yet, and say so.
 - Never `git add -A` or `git add .`. Name the paths. Never commit `.env*`, credentials, `*.local.*`, `.claude/foundry/` or `.claude/settings.local.json`.
 - Never bypass hooks (`--no-verify`) or signing.
 
 ## The user's checkouts
 - Never switch branches, stash or reset in `repo_path`. All work happens in `~/.claude/foundry/worktrees/<id>-<slug>`, created with `git -C <repo_path> worktree add -b <branch> <wt> origin/<base>` after `git -C <repo_path> fetch origin <base>`.
+- Compare only against `origin/<base>`, never the local `<base>` branch. The local branch belongs to the user's checkout and is often behind (job 002's reviewers all found `dev` stale). Fetch first: `git -C <repo_path> fetch origin <base>`. Every diff, log and file list a stage takes against the base uses `origin/<base>`.
 - Back-merges and releases use a temporary worktree, `~/.claude/foundry/worktrees/_tmp-<op>-<ts>`, that is removed afterwards with `git worktree remove`.
 - When a job ends, remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
 

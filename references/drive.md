@@ -39,7 +39,7 @@ This is how every orchestrator skill moves a job forward. It is idempotent: read
    - codebase: the builder adds it as a separate commit in the worktree. Resume it with the exact snippet.
    - working-style: append to `~/.claude/rules/working-style.md` (create it with a `# Working style` heading if it is missing).
    - agent: append to `H/lessons/<agent>.md`.
-2. `git -C <wt> log --stat <base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
+2. `git -C <wt> log --stat origin/<base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
 3. Open the PR to `base` per decision point 4, with the label from the repo rules if any. Use `--draft` when the user chose a draft. Record `pr`.
 4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `wait: "Draft: /foundry:publish when ready"` and stop.
 5. Set `waiting_on: other` and `wait: "Review by another developer · #<n>"`.
