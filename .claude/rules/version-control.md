@@ -70,18 +70,21 @@ Add RSS adapter and content-hash override for v0.2.0
 
 ## Flow
 
-1. **Check the identity.** Every commit, push, PR and merge here is made as `jatinsangwan96`:
+1. **Check the identity.** Every commit, push, PR and merge here is made as `jatinsangwan96`,
+   the account that owns this repo. First note which account `gh` is on now
+   (`gh api user --jq .login`), to switch back to it in step 12. Then:
 
    ```bash
    git config user.name     # must print jatinsangwan96
-   git config user.email    # must print jatinsangwan1120@gmail.com
+   git config user.email    # must print the email in ~/.claude/foundry/release-identity
    gh auth switch -u jatinsangwan96
    gh api user --jq .login  # must print jatinsangwan96
    gh auth status           # the active account needs the repo scope
    ```
 
    If any check fails, stop and fix it first. A missing scope is fixed with
-   `gh auth refresh -s repo,read:org`.
+   `gh auth refresh -s repo,read:org`. The email and any other account stay out of this repo:
+   it is public.
 2. **Decide the type and the version:** the type from § Branches, the version from the bump it
    gives on top of `main`'s `plugin.json`.
 3. **Branch from an up-to-date `main`:**
@@ -105,16 +108,17 @@ Add RSS adapter and content-hash override for v0.2.0
    Fix each finding in a follow-up commit, run the gate again, then ask the user for the merge.
 10. **Squash-merge with gh**, never in the GitHub UI:
     `gh pr merge <N> --squash --subject "<PR title> (#<N>)" --body-file <file> --delete-branch && rm <file>`.
-    The body is the commit body (§ Commits).
+    The body is the commit body (§ Commits). `--delete-branch` removes the branch both on GitHub
+    and locally.
 11. **Sync and tag** the squash commit:
 
     ```bash
-    git checkout main && git pull origin main && git branch -D <branch>
+    git checkout main && git pull origin main
     git tag -a vX.Y.Z -m "Release vX.Y.Z" HEAD
     git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin vX.Y.Z
     ```
 
-12. **Switch back:** `gh auth switch -u jatinsangwan22`.
+12. **Switch back** to the account noted in step 1: `gh auth switch -u <that account>`.
 
 ## Pull requests
 
@@ -144,8 +148,9 @@ Each must pass; until a `/ship` command exists, these are the gate.
 2. **Every JSON file parses:**
    `git ls-files -z '*.json' | xargs -0 -n1 python3 -m json.tool > /dev/null` prints nothing.
 3. **Nothing private ships:**
-   `git grep -n -i -F -f ~/.claude/foundry/private-names.txt -- agents skills references dashboard README.md .claude-plugin`
-   prints nothing. The list of company, repo and people names lives outside this repo on purpose,
+   `git grep -n -i -F -f ~/.claude/foundry/private-names.txt -- agents skills references dashboard README.md .claude-plugin .claude`
+   prints nothing. Commit, PR, merge and tag messages are public too: before using a message
+   file, `grep -i -F -f ~/.claude/foundry/private-names.txt <file>` must print nothing. The list of company, repo and people names lives outside this repo on purpose,
    so the names never enter it. Use generic examples instead (`my-app`, `@alice, @bob`).
 
 ## Never
