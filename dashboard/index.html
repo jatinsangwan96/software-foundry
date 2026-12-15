@@ -37,7 +37,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 
 /* gate office */
-.top{flex:none;display:flex;flex-wrap:nowrap;align-items:stretch;gap:0;background:var(--gate);color:var(--gate-ink)}
+.top{flex:none;display:flex;flex-wrap:wrap;align-items:stretch;gap:0;background:var(--gate);color:var(--gate-ink)}
 .top>*{display:flex;align-items:center;padding:10px 18px;border-right:1px solid #ffffff1f}
 .mark{gap:12px}
 .mark h1{font:400 34px/1 var(--stc);letter-spacing:.02em}
@@ -51,9 +51,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-a
 .where{flex-direction:column;align-items:flex-start!important;justify-content:center;gap:2px;font:600 11px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--gate-dim)}
 #pos{font:700 15px var(--mono);letter-spacing:0;text-transform:none;color:var(--gate-ink)}
 #pos b{font-weight:700}
-.ctl{margin-left:auto;gap:14px;flex-wrap:nowrap;min-width:0;border-right:0!important}
+.ctl{margin-left:auto;gap:10px 14px;flex-wrap:wrap;min-width:0;border-right:0!important}
 @media (max-width:1400px){.top>*{padding:10px 12px}.mark span{display:none}.cnt{gap:14px}.ctl{gap:10px}.rf,#theme{padding:0 7px}}
-#filter{display:flex;gap:4px}
+#filter{display:flex;flex-wrap:wrap;gap:4px}
 .rf,#theme{height:30px;padding:0 10px;font:600 13px var(--sc);letter-spacing:.06em;color:var(--gate-dim);border:1.5px solid #ffffff38;border-radius:2px}
 .rf:hover,#theme:hover{color:var(--gate-ink);border-color:var(--gate-dim)}
 .rf[aria-pressed=true]{background:var(--gate-ink);color:var(--gate);border-color:var(--gate-ink)}
@@ -190,14 +190,14 @@ const rc = r => "r-" + ([...new Set(B.jobs.map(j => j.repo))].sort().indexOf(r) 
 const V = {
   head: (n, i, js) => `<header class="ch"><span class="no">${pad2(i + 1)}</span><h2>${n}</h2><span class="n">${js.length}</span></header>`,
   empty: (n, i) => `<div class="empty">${i === 10 ? "Nothing shipped" : "Bay empty"}<small>no boxes at ${n.toLowerCase()}</small></div>`,
-  card: (j, s) => btn(j, rc(j.repo), `<span class="no2"><span class="bx">${j.id}</span><span class="rp">${esc(j.repo)}</span><span class="ag">${age(j)}</span></span>
+  card: (j, s) => btn(j, rc(j.repo), `<span class="no2"><span class="bx">${esc(j.id)}</span><span class="rp">${esc(j.repo)}</span><span class="ag">${age(j)}</span></span>
     <span class="pl">${kind(j) === "you" ? `<span class="call"><span>${j.status === "escalated" ? "Escalated · your call" : "Your call"}</span></span>` : ""}${ttl(j)}
-    <span class="kv">${j.type === "hotfix" ? `<span class="hot">HOTFIX</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${partOf(j)}</span>` : ""}</span>
+    <span class="kv">${j.type === "hotfix" ? `<span class="hot">HOTFIX</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${esc(partOf(j))}</span>` : ""}</span>
     ${msg(j) ? `<span class="m">${kind(j) === "other" ? "<b>SEALED</b>" : ""}${esc(msg(j))}</span>` : ""}
     ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}</span>`),
-  group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${j.id}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
+  group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${esc(j.id)}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
     <span class="kv"><span>cross-repo, from ${esc(j.repo)}</span>${intv(j) ? `<span>${intv(j)}</span>` : ""}</span>
-    <span class="tb">${kids(j).map(c => `<span class="tr ${c.k}"><span>${c.id}</span><span>${esc(c.repo)}</span><span><span>${c.stage}</span></span></span>`).join("")}</span>`)
+    <span class="tb">${kids(j).map(c => `<span class="tr ${c.k}"><span>${esc(c.id)}</span><span>${esc(c.repo)}</span><span><span>${esc(c.stage)}</span></span></span>`).join("")}</span>`)
 };
 /* ---- shared board engine: data, ages, filter, theme, fixed-width horizontal board ---- */
 /* No sample data: the board shows only what board.json says. */
@@ -234,7 +234,7 @@ function label(j) {
   const rs = j.rounds.map((r, i) => `round ${i + 1} ` + r.map((s, k) => REV[k] + " " + (CHIP[s] || CHIP["-"])[2]).join(", ")).join("; ");
   return [j.id, j.title, j.repo, j.type === "hotfix" ? "hotfix" : "", j.status, w, ver(j), age(j) + " old", intv(j), partOf(j) && "part of " + partOf(j), rs].filter(Boolean).join(". ");
 }
-const btn = (j, cls, inner) => `<button type="button" class="card ${cls} k-${kind(j) || "none"} s-${j.status}${j.type === "hotfix" ? " hot" : ""}" data-id="${esc(j.id)}" aria-label="${esc(label(j))}">${inner}</button>`;
+const btn = (j, cls, inner) => `<button type="button" class="card ${cls} k-${kind(j) || "none"} s-${esc(j.status)}${j.type === "hotfix" ? " hot" : ""}" data-id="${esc(j.id)}" aria-label="${esc(label(j))}">${inner}</button>`;
 function kids(j) {
   return j.children.map(id => { const c = byId(id); return c ? {id, repo: c.repo, stage: STAGES[stageOf(c.status)]?.[0] || c.status, k: kind(c)} : {id, repo: "", stage: "unknown", k: ""}; });
 }
@@ -269,8 +269,15 @@ function render() {
 }
 function tick() {
   fetch("board.json", {cache: "no-store"}).then(r => r.ok ? r.json() : Promise.reject())
-    .then(b => { live = true; B = b && Array.isArray(b.jobs) ? b : {version: 1, updated: null, jobs: []}; }, () => { live = false; })
+    .then(b => { live = true; B = norm(b); }, () => { live = false; })
     .finally(() => { const k = JSON.stringify(B) + live; if (k !== last) { last = k; render(); } });
+}
+
+/* a job missing a list (older or hand-edited board.json) must not stop the board */
+const arr = v => Array.isArray(v) ? v : [];
+function norm(b) {
+  const jobs = arr(b && b.jobs).filter(j => j && typeof j === "object").map(j => ({...j, id: String(j.id ?? ""), rounds: arr(j.rounds).map(arr), children: arr(j.children).map(String), files: arr(j.files)}));
+  return {version: 1, ...b, jobs};
 }
 
 /* theme: explicit choice in localStorage wins, else the OS preference */
@@ -287,7 +294,7 @@ mq.addEventListener("change", theme);
 const bd = $("#board"), yard = $("#yard");
 const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 function step() { const c = bd.querySelectorAll(".col"); return c.length > 1 ? c[1].offsetLeft - c[0].offsetLeft : 240; }
-let tgt = null; /* successive key presses add up instead of cancelling a running smooth scroll */
+let acc = 0, tgt = null; /* successive key presses add up instead of cancelling a running smooth scroll */
 function go(dx) {
   tgt = Math.max(0, Math.min(bd.scrollWidth - bd.clientWidth, (tgt ?? bd.scrollLeft) + dx));
   bd.scrollTo({left: tgt, behavior: smooth()});
@@ -303,9 +310,10 @@ function edges() {
   $("#pos").innerHTML = a === 0 && z === cs.length - 1 ? `All <b>${cs.length}</b> stages` : `Stages <b>${a + 1}–${z + 1}</b> of ${cs.length}`;
   V.edges && V.edges(a, z, l, max);
 }
-bd.addEventListener("scroll", () => requestAnimationFrame(edges), {passive: true});
+let settle;
+bd.addEventListener("scroll", () => { requestAnimationFrame(edges); clearTimeout(settle); settle = setTimeout(() => { tgt = null; acc = 0; }, 150); }, {passive: true});
 addEventListener("resize", edges);
-let acc = 0; /* shift + wheel: add up the deltas, move one column per ~notch, so snapping never swallows it */
+/* shift + wheel: add up the deltas, move one column per ~notch, so snapping never swallows it */
 bd.addEventListener("wheel", e => { if (!e.shiftKey || e.deltaX || !e.deltaY) return; e.preventDefault(); acc += e.deltaY; if (Math.abs(acc) >= 40) { go(Math.sign(acc) * step()); acc = 0; } }, {passive: false});
 bd.addEventListener("scrollend", () => acc = 0);
 bd.addEventListener("keydown", e => {
