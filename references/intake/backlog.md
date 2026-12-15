@@ -4,9 +4,9 @@ This is the only intake source in phase 1. The file is `~/.claude/foundry/backlo
 
 ```
 # Backlog
-- [ ] (dashboard-shell) Search inside match transcripts
-- [ ] (dashboard-shell) [hotfix] Clip export retries forever on 403
-- [x] (dashboard-shell) Account menu badge → 008
+- [ ] (my-app) Search inside notes
+- [ ] (my-app) [hotfix] File export retries forever on 403
+- [x] (my-app) Account menu badge → 008
 ```
 
 - One request per line. Repo in parentheses, an optional `[hotfix]`, then the request in plain words.

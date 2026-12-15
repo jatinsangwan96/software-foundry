@@ -24,9 +24,9 @@
 ```json
 {
   "id": "007",
-  "slug": "transcript-search",
-  "title": "Transcript search",
-  "repo": "dashboard-shell",
+  "slug": "notes-search",
+  "title": "Notes search",
+  "repo": "my-app",
   "repo_path": "/abs/path/to/the/user's/checkout",
   "remote": "owner/name",
   "type": "feature",
@@ -34,9 +34,9 @@
   "waiting_on": null,
   "wait": null,
   "base": "dev",
-  "branch": "feat/3.27.0_transcript-search",
+  "branch": "feat/3.27.0_notes-search",
   "version": "3.27.0",
-  "worktree": "~/.claude/foundry/worktrees/007-transcript-search",
+  "worktree": "~/.claude/foundry/worktrees/007-notes-search",
   "pr": { "number": 381, "url": "...", "draft": false },
   "round": 1,
   "rework_rounds": 0,
@@ -69,7 +69,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
   "updated": "ISO-8601",
   "jobs": [
     {
-      "id": "007", "slug": "transcript-search", "title": "Transcript search", "repo": "dashboard-shell",
+      "id": "007", "slug": "notes-search", "title": "Notes search", "repo": "my-app",
       "type": "feature", "status": "review", "waiting_on": null, "wait": null, "note": "reviewers, round 2",
       "version": "3.27.0", "pr": "#381", "interventions": 1,
       "rounds": [["P","P","X","P","X"], ["P","P",".","P","."]],

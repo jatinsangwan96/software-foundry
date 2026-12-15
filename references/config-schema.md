@@ -7,7 +7,7 @@
 ```json
 {
   "version": 1,
-  "repo": "dashboard-shell",
+  "repo": "my-app",
   "base": { "feature": "dev", "hotfix": "main", "release": { "from": "dev", "to": "main" } },
   "gate": ["yarn lint", "yarn typecheck", "yarn test"],
   "preview": { "command": "yarn dev", "url": "http://localhost:3000" },
@@ -22,7 +22,7 @@
   "review": {
     "required": true,
     "via": "slack",
-    "channel": "#codereview",
+    "channel": "#reviews",
     "reviewers": [],
     "template": "@channel\nPR Review: {title} (#{number})\n{repo} · {type} → {base}\nWhat: {what}\n{url}\n\n{reviewers}"
   },
@@ -49,7 +49,7 @@ Template placeholders: `{reviewers} {title} {number} {repo} {type} {base} {what}
 **Who gets mentioned.** The channel-wide ping is literal text in the template (`@channel` or
 `@here`), so it is always sent. `{reviewers}` adds named people on top: the job's `tag` (set with
 `/foundry:new --tag @a,@b`) when there is one, otherwise `review.reviewers`, a list of names that
-is empty by default. Names render comma-separated (`@Shyam, @Naman`). When both are empty,
+is empty by default. Names render comma-separated (`@alice, @bob`). When both are empty,
 `{reviewers}` renders as nothing: a line holding only `{reviewers}` is dropped, with the blank line
 before it, so the message ends at the PR link.
 
