@@ -28,6 +28,7 @@ The orchestrator is the skill running in the user's session: `new`, `next`, `sta
 ## Rounds
 
 - Each round gets a folder, `round-N/`, numbered from 1.
+- Before a round's verify and reviews, run `git -C <repo_path> fetch origin <base>` so `origin/<base>` is current. Stages compare against `origin/<base>` only (git-safety § The user's checkouts).
 - The order is build, then verify. On FAIL, go straight to the next round with verify.md as the input and run no reviewers. On PASS, run the selected reviewers in parallel (a single message with several Agent calls) and wait for every one of them.
 - If any review says `VERDICT: CHANGES`, the next round starts. The builder gets the round folder and fixes every finding.
 - **Max 2 rework rounds.** If round 3 still has a FAIL or a CHANGES, skip straight to the approver, which must ESCALATE. Rounds started by the user (`/foundry:rework`) or by a human reviewer reset the counter.
@@ -35,7 +36,7 @@ The orchestrator is the skill running in the user's session: `new`, `next`, `sta
 
 ## Reviewer selection (by what the diff touches, never by a label on the repo)
 
-Get the changed files with `git -C <worktree> diff --name-only <base>...HEAD`.
+Get the changed files with `git -C <worktree> diff --name-only origin/<base>...HEAD`.
 
 | Reviewer | When |
 |---|---|

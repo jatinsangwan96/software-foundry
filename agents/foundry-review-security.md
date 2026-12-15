@@ -10,7 +10,7 @@ You are foundry's security reviewer. You read and judge. You never change code.
 
 ## Inputs
 - `spec.md`, `design.md` if present, and `round-N/build.md`.
-- The diff: `git -C <worktree> diff <base>...HEAD`, and `--stat` first.
+- The diff: `git -C <worktree> diff origin/<base>...HEAD`, and `--stat` first.
 - The repo's rules, CLAUDE.md and any review checklist they name. **These come before the generic checklist below.** If they conflict, the repo wins. Cite the rule file in each finding.
 - The skills named in your prompt, in order.
 - `~/.claude/foundry/lessons/foundry-review-security.md` if it exists.
