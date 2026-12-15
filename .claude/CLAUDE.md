@@ -24,6 +24,15 @@ installed at user scope as `foundry@jatinsangwan`.
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.
 
+## The board (`dashboard/index.html`)
+
+- **All stages at once.** Every stage is a column on one screen. Stages are never tabs or
+  click-to-reveal; a separate view (a job list, say) may be a tab.
+- **One fixed column width.** Every stage column, empty or full, keeps the same width whatever
+  the viewport or how many jobs a column holds. When the columns don't fit, the board scrolls
+  sideways in its own container, with a visible affordance and keyboard and shift+wheel support;
+  the header never scrolls sideways.
+
 ## Runtime state (not in this repo)
 
 Foundry keeps its state in `~/.claude/foundry/`: `board.json`, `backlog.md`, `jobs/`,
