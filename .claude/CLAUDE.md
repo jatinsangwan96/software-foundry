@@ -1,0 +1,60 @@
+# software-foundry
+
+The `foundry` Claude Code plugin: a generic software factory that takes a request through spec,
+design, build, verify, review and approval to a pull request, stopping for the user at the plan,
+the merge and the deploy. Listed in the catalog repo `nexus` (marketplace `jatinsangwan`),
+installed at user scope as `foundry@jatinsangwan`.
+
+## Hard rules
+
+- **Generic only.** No company, product, repo or person names in anything that ships (agents,
+  skills, references, dashboard, README). Foundry reads each repo's own rules at its decision
+  points; it never carries them. A convention that belongs to one codebase goes in that repo.
+- **Public repo.** Nothing private goes in a commit: no work email, no internal names, no tokens.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `.claude-plugin/plugin.json` | Name and version. The version is the one to bump. |
+| `skills/<command>/SKILL.md` | One skill per `/foundry:<command>`; all user-only (`disable-model-invocation`). |
+| `agents/foundry-*.md` | The stage agents, dispatched by the skills. |
+| `references/` | The contracts the skills and agents follow: loop, drive, decision points, config and board schemas, git safety, intake and notify adapters. |
+| `dashboard/` | The board page and its tiny server. |
+
+`${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.
+
+## Runtime state (not in this repo)
+
+Foundry keeps its state in `~/.claude/foundry/`: `board.json`, `backlog.md`, `jobs/`,
+`lessons/<agent>.md`, `repos/<repo>/plans/` and `worktrees/`. Each repo's settings are in that
+repo's `.claude/foundry/config.json`, kept out of git.
+
+## Checking a change
+
+Every change must pass the gate in [version-control § Gate](./rules/version-control.md). Branching, committing, merging and tagging follow
+[.claude/rules/version-control.md](./rules/version-control.md).
+
+## After a merge
+
+A change in this clone does nothing until it is merged and the installed plugin is updated. Once
+the merge is tagged (version-control § Flow, step 11):
+
+1. Update the installed plugin from GitHub:
+   `claude plugin marketplace update jatinsangwan && claude plugin update foundry@jatinsangwan`.
+   It should report the new version.
+2. Check the cached copy is the new one: `ls ~/.claude/plugins/cache/jatinsangwan/foundry/`
+   lists the new version's folder.
+3. Restart every Claude Code session that uses foundry. A running session keeps the version it
+   started with.
+4. If the change touched an agent, skill or reference, run it once on a real or sample job and
+   watch the changed step.
+5. Log the version in `.claude/plans/foundry-phases.md` (§ Versions shipped) and in the current
+   phase's plan.
+
+## Where things are
+
+- **Version control** (branches, versions, commits, PRs, pushing as the personal account, the gate):
+  [.claude/rules/version-control.md](./rules/version-control.md).
+- **Construction plans:** `.claude/plans/`: the phase roadmap (`foundry-phases.md`) and one plan
+  per phase. Kept local (`.git/info/exclude`), because they log real jobs in real repos.
