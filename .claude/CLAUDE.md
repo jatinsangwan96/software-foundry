@@ -21,6 +21,7 @@ installed at user scope as `foundry@jatinsangwan`.
 | `agents/foundry-*.md` | The stage agents, dispatched by the skills. |
 | `references/` | The contracts the skills and agents follow: loop, drive, decision points, config and board schemas, git safety, intake and notify adapters. |
 | `dashboard/` | The board page and its tiny server. |
+| `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.
 

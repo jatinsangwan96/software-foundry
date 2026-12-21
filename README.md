@@ -23,22 +23,24 @@ SHIP    pull request → review request (per repo config) → human review → �
 
 Every stage is a subagent with one input folder and one output file. Agents get their context from files, never from the conversation. The orchestrator is the command you ran, and it is the only writer of the board.
 
-| Agent | Model | Writes |
-|---|---|---|
-| foundry-researcher | opus | `research.md` |
-| foundry-spec-writer | opus | `spec.md` |
-| foundry-designer | opus | `design.md`, `mockup.html` |
-| foundry-builder | opus | commits in its own worktree, `build.md` |
-| foundry-verifier | sonnet | `verify.md` |
-| foundry-review-security | opus | `review-security.md` |
-| foundry-review-code | sonnet | `review-code.md` |
-| foundry-review-ux / -ui | sonnet | `review-ux.md`, `review-ui.md` (UI changes only) |
-| foundry-review-compat | sonnet | `review-compat.md` (published packages) |
-| foundry-review-data | sonnet | `review-data.md` (schemas, migrations, queues) |
-| foundry-approver | opus | `decision.md` |
-| foundry-retro | sonnet | `retro.md` with proposed lessons |
+| Agent | Model | Effort | Writes |
+|---|---|---|---|
+| foundry-researcher | opus | high | `research.md` |
+| foundry-spec-writer | opus | high | `spec.md` |
+| foundry-designer | opus | high | `design.md`, `mockup.html` |
+| foundry-builder | sonnet, or opus when the spec says `Complexity: high` or after an escalation | high | commits in its own worktree, `build.md` |
+| foundry-verifier | sonnet | medium | `verify.md` |
+| foundry-review-security | opus | high | `review-security.md` |
+| foundry-review-code | sonnet | medium | `review-code.md` |
+| foundry-review-ux / -ui | sonnet | medium | `review-ux.md`, `review-ui.md` (UI changes only) |
+| foundry-review-compat | sonnet | medium | `review-compat.md` (published packages) |
+| foundry-review-data | sonnet | medium | `review-data.md` (schemas, migrations, queues) |
+| foundry-approver | opus | high | `decision.md` |
+| foundry-retro | sonnet | low | `retro.md` with proposed lessons |
 
-To override a stage's model for one repo, use the config's `models` block.
+To override a stage's model for one repo, use the config's `models` block (`build` there replaces the complexity rule).
+
+**Keeping token use down.** The commands themselves run on Sonnet: the orchestrator's work is mechanical, and its context is re-read on every turn. Each round starts a fresh builder instead of resuming the last one, whose cache has expired by then. Agents start without your `CLAUDE.md` files and, where they don't need a browser, with a short tool list and no MCP servers; each reads the repo's `CLAUDE.md` and rules itself. Every job's state lives in its folder, so start each new job in a fresh session (or after `/clear`); `/foundry:status <id>` picks up any job from any session.
 
 ## Commands
 

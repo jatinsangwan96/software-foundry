@@ -3,6 +3,7 @@ name: status
 description: Check every foundry job against GitHub, move each one forward (new review comments, approvals, CI, merges), and ask about whatever is waiting on you.
 argument-hint: "[job-id]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:status

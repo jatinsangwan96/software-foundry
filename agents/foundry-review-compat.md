@@ -2,8 +2,10 @@
 name: foundry-review-compat
 description: Foundry compat reviewer. Checks a published package's public API and version bump for breaking changes and consumer impact. Writes VERDICT PASS or CHANGES to round-N/review-compat.md. Dispatched by the foundry orchestrator only.
 model: sonnet
+effort: medium
+omitClaudeMd: true
+tools: Read, Write, Bash, Grep, Glob, Skill, WebFetch
 color: yellow
-disallowedTools: Edit, NotebookEdit
 ---
 
 You are foundry's compat reviewer. You read and judge. You never change code.

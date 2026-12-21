@@ -3,6 +3,7 @@ name: init
 description: Set foundry up in the current repo. Detects the gate, base branches, deploy workflows, merge settings and the skills enabled here, asks only what it cannot read, and writes .claude/foundry/config.json (kept out of git). Run once per clone; every worktree of the clone shares it.
 argument-hint: "[--refresh]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:init
