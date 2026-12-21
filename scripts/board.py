@@ -8,11 +8,14 @@
 A value is read as JSON when it parses (null, 3, true, {"number": 381}), otherwise as text.
 A dotted key sets a nested field: pr.number=381, preview.port=4101.
 --intervene appends {at, stage, kind, note}; stage is the status before this change.
---chip sets round N's entry: verify=PASS, builder=sonnet, or <reviewer>=PASS|CHANGES|running.
+--chip sets round N's entry: verify=PASS, builder=sonnet, id=<posted review id>, or
+  <reviewer>=PASS|CHANGES|running for security, code, ux, ui, compat, data. Its group ends at
+  the first argument that is not one of those names, so job fields may follow it.
 --note sets the board's one-line note; a status change without --note clears it.
 
-job.json is written first, then the job's board.json entry is rebuilt from it and from the
-files in the job folder. Both writes are whole-file replaces, under one lock.
+Both files are read and every argument checked before anything is written, so a failed call
+changes nothing and can simply be run again. Then job.json is written, and the job's board.json
+entry is rebuilt from it and from the files in the job folder: whole-file replaces, under one lock.
 """
 import fcntl
 import json
@@ -24,6 +27,8 @@ from datetime import datetime, timezone
 
 REVIEWERS = ["security", "code", "ux", "ui"]
 EXTRA = ["compat", "data"]
+ROUND_KEYS = ["verify", "builder", "id"]          # stored on the round itself
+CHIP_NAMES = set(ROUND_KEYS + REVIEWERS + EXTRA)
 
 
 def now():
@@ -156,9 +161,15 @@ def entry(job, job_dir, note):
     }
 
 
-def sync_board(h, job, job_dir, note=None, keep_note=True):
+def load_board(h):
+    board = read_json(os.path.join(h, "board.json"), {"version": 1, "jobs": []})
+    if not isinstance(board, dict) or not isinstance(board.get("jobs", []), list):
+        die("board.json has no jobs list")
+    return board
+
+
+def sync_board(h, board, job, job_dir, note=None, keep_note=True):
     path = os.path.join(h, "board.json")
-    board = read_json(path, {"version": 1, "jobs": []})
     jobs = board.setdefault("jobs", [])
     old = next((j for j in jobs if j.get("id") == job["id"]), None)
     if keep_note and note is None and old:
@@ -186,12 +197,21 @@ def cmd_new(args):
         die("new needs a slug")
     slug, sets = args[0], pairs(args[1:])
     h = home()
+    if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", slug):
+        die("slug must be kebab-case: " + repr(slug))
     with Lock(h):
-        board = read_json(os.path.join(h, "board.json"), {"version": 1, "jobs": []})
-        ids = [int(j["id"]) for j in board.get("jobs", []) if str(j.get("id", "")).isdigit()]
+        board = load_board(h)
+        ids = [int(j["id"]) for j in board["jobs"] if str(j.get("id", "")).isdigit()]
+        # Count the job folders too, so a reset board.json never hands out an id again.
+        jobs_root = os.path.join(h, "jobs")
+        if os.path.isdir(jobs_root):
+            ids += [int(n[:3]) for n in os.listdir(jobs_root) if re.match(r"^\d{3}-", n)]
         jid = "%03d" % (max(ids + [0]) + 1)
-        job_dir = os.path.join(h, "jobs", "%s-%s" % (jid, slug))
-        os.makedirs(job_dir)
+        job_dir = os.path.join(jobs_root, "%s-%s" % (jid, slug))
+        try:
+            os.makedirs(job_dir)
+        except FileExistsError:
+            die("job folder already exists: " + job_dir)
         t = now()
         job = {
             "id": jid, "slug": slug, "title": slug, "repo": None, "repo_path": None, "remote": None,
@@ -207,7 +227,7 @@ def cmd_new(args):
                 die("id and slug are set by new")
             assign(job, k, v)
         write_json(os.path.join(job_dir, "job.json"), job)
-        sync_board(h, job, job_dir, keep_note=False)
+        sync_board(h, board, job, job_dir, keep_note=False)
     print(job_dir)
     print(line(job, None))
 
@@ -230,17 +250,24 @@ def cmd_set(args):
             interventions.append((rest[i + 1], rest[i + 2]))
             i += 3
         elif a == "--chip":
-            n = int(rest[i + 1])
+            try:
+                n = int(rest[i + 1])
+            except ValueError:
+                die("--chip needs a round number, got " + repr(rest[i + 1]))
             i += 2
-            while i < len(rest) and not rest[i].startswith("--"):
+            start = i
+            while i < len(rest) and rest[i].split("=", 1)[0] in CHIP_NAMES and "=" in rest[i]:
                 chip_sets.append((n,) + pairs([rest[i]])[0])
                 i += 1
+            if i == start:
+                die("--chip %d needs at least one of %s" % (n, ", ".join(sorted(CHIP_NAMES))))
         else:
             sets.append(pairs([a])[0])
             i += 1
     with Lock(h):
         path = os.path.join(job_dir, "job.json")
         job = read_json(path)
+        board = load_board(h)  # before any write: a bad board.json leaves job.json untouched
         old = job.get("status")
         for kind, text in interventions:
             job.setdefault("interventions", []).append(
@@ -255,14 +282,14 @@ def cmd_set(args):
             if r is None:
                 r = {"n": n, "reviews": {}}
                 rounds.append(r)
-            if k in ("verify", "builder"):
+            if k in ROUND_KEYS:
                 r[k] = v
             else:
                 r.setdefault("reviews", {})[k] = v
         job["updated"] = now()
         write_json(path, job)
         moved = job.get("status") != old
-        sync_board(h, job, job_dir, note=note if note_given else None,
+        sync_board(h, board, job, job_dir, note=note if note_given else None,
                    keep_note=not (moved or note_given))
     print(line(job, old))
 

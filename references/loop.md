@@ -95,7 +95,7 @@ The user sees the complexity at the plan stop and can change it there.
 
 The orchestrator's context is re-read on every turn, so it is the costliest place for anything to sit.
 - **Write state with the board script**, one command per transition (board-schema.md § Writing rules), never by reading and rewriting the JSON files yourself.
-- **Read an agent's output by its first line** (`head -1 <file>`): the verdict is all a transition needs. Open a whole file only when you show it to the user or act on its content: the plan stop, an escalation, the post-review stop, the retro's lessons.
+- **Read an agent's output by its first line** (`head -1 <file>`) when the verdict is all a transition needs: verify, the reviews, the approver. Read only the part a transition checks elsewhere: the spec's header block (`sed -n '1,/^## /p' spec.md`) for `Unknowns:`, `UI changes:` and `Complexity:`, and `grep -q '^## Blocked' round-N/build.md` after a build. Open a whole file only when you show it to the user or act on its content: the plan stop, an escalation, the post-review stop, the retro's lessons.
 - **Never drive a browser or run the app yourself.** The verifier and the ux and ui reviewers check the running app; you only start and stop the preview (preview.md).
 - **One job per session.** Every job's state is in its folder, so nothing is lost between sessions. At each stop or wait, after the job's state, print once per session: `Tip: run /clear (or open a new session) before the next job; /foundry:status <id> picks this one up.` A `/foundry:review` of several PRs is one run and stays in one session.
 

@@ -42,7 +42,7 @@
 | `review` | how review is requested | open the PR and tell the user |
 | `merge` | method allowed by the repo's settings; whether a squashed release needs a back-merge | read from `gh api repos/{o}/{r}` at handover |
 
-Stage keys: `research spec design build verify review-security review-code review-ux review-ui review-compat review-data approve retro`.
+Stage keys: `research spec design build verify review-security review-code review-ux review-ui review-compat review-data approve retro`. `models` takes any of them. `skills` takes all but `approve` and `retro`: those agents run without the Skill tool, to keep their starting context small.
 
 Template placeholders: `{reviewers} {title} {number} {repo} {type} {base} {what} {ci} {verdicts} {url} {version} {branch}`. `{what}` is the spec's one-line summary. `{verdicts}` looks like `security ✓ code ✓ ui ✓`.
 

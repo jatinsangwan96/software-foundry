@@ -36,7 +36,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **pr** (first entry):
 1. Dispatch `foundry:foundry-retro` (pre-PR). Show each proposed lesson and ask about each one (AskUserQuestion, multiSelect). Apply the approved lessons:
-   - codebase: a fresh builder adds it as a separate commit in the worktree. Dispatch it with `model: "sonnet"`, the exact snippet, and `Write only: round-N/build.md (append the commit under ## Commits)`.
+   - codebase: a fresh builder adds it as a separate commit in the worktree. Dispatch it with `model: "sonnet"`, the usual contract plus `Task: lesson commit`, the rule file and the exact snippet (foundry-builder § Lesson commit).
    - working-style: append to `~/.claude/rules/working-style.md` (create it with a `# Working style` heading if it is missing).
    - agent: append to `H/lessons/<agent>.md`.
 2. `git -C <wt> log --stat origin/<base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.

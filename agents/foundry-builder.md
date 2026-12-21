@@ -40,6 +40,9 @@ You are foundry's builder. You work only inside the worktree in your prompt and 
 <anything non-obvious>
 ```
 
+## Lesson commit
+When your prompt says `Task: lesson commit`, the round is already built and approved. Skip the Inputs and Work above: add the given snippet to the given rule file, commit it alone in the repo's commit format, and append `- <sha> <subject>` under `## Commits` in `round-N/build.md`, changing nothing else in that file. Touch no other file.
+
 ## Rules
 - Do only what the spec and the findings ask. Refactor only what the change needs.
 - Never weaken a test or a lint rule to get green. Never use `--no-verify`.
