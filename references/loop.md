@@ -55,6 +55,7 @@ Job folder: <FOUNDRY_HOME>/jobs/<id>-<slug>
 Round: <N>                      (build-lane agents only)
 Worktree: <FOUNDRY_HOME>/worktrees/<id>-<slug>
 Base: <base branch>
+Preview: <url, or "none: <reason>">  (verifier, ux and ui only; preview.md)
 Skills for this stage, in order: <config.skills[stage] that passed the readiness check, or "none">
 Lessons: <FOUNDRY_HOME>/lessons/<agent>.md (read if it exists)
 Write only: <the one output path>
@@ -64,7 +65,7 @@ Pass `model` from `config.models[stage]` when it is set. Otherwise leave the age
 
 ## Parsing outputs
 
-- A review or verify file's first line is exactly `VERDICT: PASS` or `VERDICT: CHANGES` (verify uses `PASS` or `FAIL`).
+- A review or verify file's first line is exactly `VERDICT: PASS` or `VERDICT: CHANGES` (verify uses `PASS` or `FAIL`, and `GATE PASS` after its first step when a preview is configured: drive.md § verify).
 - The first line of `decision.md` is `APPROVE` or `ESCALATE`.
 - `spec.md` has a header block with `Type:`, `Version:`, `UI changes: yes|no`, `Repos:` and `Unknowns:`.
 - If an agent's file is missing or malformed, re-dispatch it once. If it fails again, set the job to `escalated` and tell the user.

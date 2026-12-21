@@ -72,7 +72,7 @@ Foundry never merges on its own. A merge needs three things: an approval from an
 skills/<command>/SKILL.md      one skill per command
 agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
-                               intake/backlog, notify/slack
+                               preview, intake/backlog, notify/slack
 dashboard/index.html           the board
 ```
 
