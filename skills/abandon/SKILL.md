@@ -11,6 +11,6 @@ Arguments: $ARGUMENTS. Read ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and $
 
 1. Load the job and show its status, PR and branch. AskUserQuestion: **abandon <id> <title>?** Include whether its branch has been pushed.
 2. If a PR is open: `gh pr close <n> --comment "<reason>"`. Ask before deleting the remote branch, and keep it by default.
-3. Remove the worktree (`git -C <repo_path> worktree remove <wt>`). Delete the local branch only if the user agreed to delete the remote one.
+3. Stop the job's preview and free its port (`${CLAUDE_PLUGIN_ROOT}/references/preview.md` § Stop), then remove the worktree (`git -C <repo_path> worktree remove <wt>`). Delete the local branch only if the user agreed to delete the remote one.
 4. Record the reason in `job.json.abandoned = {at, reason}`. Run the closing retro. An abandoned job often holds the best lessons.
 5. Set the status to `abandoned`. If the job came from the backlog, change its `[x]` line to end with `→ <id> (abandoned)`.

@@ -38,6 +38,7 @@
   "branch": "feat/3.27.0_notes-search",
   "version": "3.27.0",
   "worktree": "~/.claude/foundry/worktrees/007-notes-search",
+  "preview": { "port": 4101, "pid": null },
   "pr": { "number": 381, "url": "...", "draft": false },
   "round": 1,
   "rework_rounds": 0,

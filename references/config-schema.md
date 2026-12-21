@@ -10,7 +10,7 @@
   "repo": "my-app",
   "base": { "feature": "dev", "hotfix": "main", "release": { "from": "dev", "to": "main" } },
   "gate": ["yarn lint", "yarn typecheck", "yarn test"],
-  "preview": { "command": "yarn dev", "url": "http://localhost:3000" },
+  "preview": { "command": "yarn dev --port {port} --strictPort", "url": "http://localhost:{port}", "port_range": "4100-4199" },
   "deploy": { "dev": "deploy-dev.yml", "prod": "deploy-prod.yml" },
   "design": true,
   "models": { "review-code": "opus" },
@@ -34,7 +34,7 @@
 |---|---|---|
 | `base` | where each job type branches from and opens its PR to; release direction | the repo's default branch for everything, no release flow |
 | `gate` | commands the verifier runs in order, from the worktree root | detected from the manifest at job start |
-| `preview` | how to run the app for the ux/ui reviewers and the verifier's criteria checks | reviewers work from the diff and the mockup only, and say so |
+| `preview` | how to run the app for the ux/ui reviewers and the verifier's criteria checks: `command` and `url`, where `{port}` gives each job its own port from `port_range` (default `4100-4199`); see `preview.md` | reviewers work from the diff and the mockup only, and say so |
 | `deploy` | GitHub Actions workflow file per target, run with `gh workflow run <file> --ref <branch>` | deploy stops are skipped, and the job reports "no deploy configured" |
 | `design` | whether the design stage may run | `true` |
 | `models` | per-stage model override: `opus`, `sonnet`, `haiku`, `fable` or a full id | agent defaults |

@@ -55,6 +55,7 @@ Job folder: <FOUNDRY_HOME>/jobs/<id>-<slug>
 Round: <N>                      (build-lane agents only)
 Worktree: <FOUNDRY_HOME>/worktrees/<id>-<slug>
 Base: <base branch>
+Preview: <url, or "none: <reason>">  (verifier, ux and ui only; preview.md)
 Skills for this stage, in order: <config.skills[stage] that passed the readiness check, or "none">
 Lessons: <FOUNDRY_HOME>/lessons/<agent>.md (read if it exists)
 Write only: <the one output path>

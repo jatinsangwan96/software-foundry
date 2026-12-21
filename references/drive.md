@@ -1,6 +1,6 @@
 # Driving a job
 
-This is how every orchestrator skill moves a job forward. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, and `board-schema.md` for every write.
+This is how every orchestrator skill moves a job forward. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
 
 ## Preflight (once per run)
 1. Read `<repo_path>/.claude/foundry/config.json`. `repo_path` is always the main checkout (config-schema § Where it lives), so the file is the same from every worktree. If it is missing, stop and ask the user to run `/foundry:init`.
@@ -26,9 +26,9 @@ This is how every orchestrator skill moves a job forward. It is idempotent: read
 
 **build** → `mkdir J/round-N`. Resume or dispatch the builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
 
-**verify** → dispatch `foundry:foundry-verifier` with the gate and preview. FAIL: log `failed-round`. If `rework_rounds < 2`, increment it and go to **build** with N+1. If not, go to **approve**. PASS: go to **review**.
+**verify** → start the round's preview (preview.md § Start). Dispatch `foundry:foundry-verifier` with the gate and the preview line. FAIL: stop the preview, then log `failed-round`. If `rework_rounds < 2`, increment it and go to **build** with N+1. If not, go to **approve**. PASS: go to **review**.
 
-**review** → choose the reviewers (loop.md § selection) and dispatch them all in one message. Wait for every one. Update `rounds` chips as each lands. Any CHANGES: log `failed-round`, then apply the same round cap as verify. All PASS: go to **approve**.
+**review** → choose the reviewers (loop.md § selection) and dispatch them all in one message. Wait for every one, then stop the preview (preview.md § Stop). Update `rounds` chips as each lands. Any CHANGES: log `failed-round`, then apply the same round cap as verify. All PASS: go to **approve**.
 
 **approve** → dispatch `foundry:foundry-approver`. APPROVE: go to **pr**. ESCALATE: go to **escalated**.
 
@@ -53,7 +53,7 @@ This is how every orchestrator skill moves a job forward. It is idempotent: read
 
 **deploy-dev / deploy-prod** (a stop) → if config has no deploy entry for the target, say "no deploy configured" and go straight to the next status. Otherwise AskUserQuestion with **Deploy** / **Not now**. On **Deploy**: run `gh workflow run <file> --ref <base>`, then follow it with `gh run watch` and report the result. A feature goes to **on-dev**. A hotfix gets tagged (`gh release create v<version> --target <base>` if the rules say to tag) and goes to **live-awaiting-backmerge**.
 
-**on-dev / live / live-awaiting-backmerge / done / abandoned** → when the job first enters one of these, run the closing retro (only interventions since pre-PR). Its codebase lessons are appended to `H/repos/<repo>/pending-rules.md` because the PR has merged, and the next job's spec picks them up. Remove the worktree when the job enters on-dev, live-awaiting-backmerge or abandoned.
+**on-dev / live / live-awaiting-backmerge / done / abandoned** → when the job first enters one of these, run the closing retro (only interventions since pre-PR). Its codebase lessons are appended to `H/repos/<repo>/pending-rules.md` because the PR has merged, and the next job's spec picks them up. When the job enters on-dev, live-awaiting-backmerge or abandoned, stop its preview and free its port (preview.md § Stop), then remove the worktree.
 
 ## Every transition
 Update `job.json`, then `board.json` (with chips and files), then print one line: `<id> <title>: <old> → <new>`. At a stop or a wait, print the job's state and what moves it on.
