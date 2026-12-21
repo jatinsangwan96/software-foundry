@@ -1,6 +1,6 @@
 # Driving a job
 
-This is how every orchestrator skill moves a job forward. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
+This is how every orchestrator skill moves a job forward. A job of type `review` (someone else's PR) follows `review-jobs.md` instead of § By status. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
 
 ## Preflight (once per run)
 1. Read `<repo_path>/.claude/foundry/config.json`. `repo_path` is always the main checkout (config-schema § Where it lives), so the file is the same from every worktree. If it is missing, stop and ask the user to run `/foundry:init`.

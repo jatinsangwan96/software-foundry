@@ -60,6 +60,8 @@
 
 `intake` [Intake] → `research` [Spec] → `spec` [Spec] → `design` [Design] → `plan` [Plan, waiting on you] → `build` [Build] → `verify` [Build] → `review` [Review] → `approve` [Approve] → `escalated` [Approve, waiting on you] → `pr` [Human review] → `merge` [Human review, waiting on you] → `deploy-dev` [On dev, waiting on you] → `on-dev` [On dev] → `live` [Live] → `live-awaiting-backmerge` [Live, waiting on you] → `done` [Done] · `abandoned` [Done]
 
+A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`. Its `pr` is the reviewed PR, with `head` (the reviewed commit) and `author`; its `run_code` says whether verify and the preview run the PR's code.
+
 A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
 
 `waiting_on` is `"you"`, `"other"` (a human reviewer, CI or another job) or `null`. `wait` is the one-line reason the board shows.

@@ -1,6 +1,6 @@
 # The loop
 
-The orchestrator is the skill running in the user's session: `new`, `next`, `status`, `rework`, `publish`, `release`, `backmerge` or `abandon`. It is the only writer of `board.json` and `job.json`. Every other stage is a subagent that reads files and writes exactly one file in the job folder, never the conversation. The builder is the exception: it also commits in its worktree.
+The orchestrator is the skill running in the user's session: `new`, `next`, `review`, `status`, `rework`, `publish`, `release`, `backmerge` or `abandon`. It is the only writer of `board.json` and `job.json`. Every other stage is a subagent that reads files and writes exactly one file in the job folder, never the conversation. The builder is the exception: it also commits in its worktree.
 
 `FOUNDRY_HOME` is `~/.claude/foundry`. The plugin's own files are under `${CLAUDE_PLUGIN_ROOT}`. That variable is expanded in skill text but is not set in Bash, so write out the expanded path in every command.
 
@@ -66,7 +66,7 @@ Pass `model` from `config.models[stage]` when it is set. Otherwise leave the age
 ## Parsing outputs
 
 - A review or verify file's first line is exactly `VERDICT: PASS` or `VERDICT: CHANGES` (verify uses `PASS` or `FAIL`, and `GATE PASS` after its first step when a preview is configured: drive.md § verify).
-- The first line of `decision.md` is `APPROVE` or `ESCALATE`.
+- The first line of `decision.md` is `APPROVE` or `ESCALATE`, or, in a review job, `COMMENT` or `REQUEST CHANGES` (review-jobs.md).
 - `spec.md` has a header block with `Type:`, `Version:`, `UI changes: yes|no`, `Repos:` and `Unknowns:`.
 - If an agent's file is missing or malformed, re-dispatch it once. If it fails again, set the job to `escalated` and tell the user.
 
@@ -79,6 +79,7 @@ Append `{at, stage, kind, note}` to `job.json.interventions` whenever:
 - `human-review`: a human reviewer requested changes
 - `failed-round`: a round ended in FAIL or CHANGES
 - `stop-no`: the user said no at merge or deploy
+- `post-change`: in a review job, the user left findings out, changed the review's event, or chose not to post
 
 ## Watched mode (phase 1 default)
 
