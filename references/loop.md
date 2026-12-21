@@ -63,7 +63,7 @@ Write only: <the one output path>
 Reply: one line, "<output path>: <its first line>". Everything else goes in the file.
 ```
 
-Agents start without CLAUDE.md files (`omitClaudeMd`) and, except the designer, verifier, ux and ui reviewers, with a short list of tools and no MCP servers. Measured on one setup, that took the retro from 41K tokens of starting context to 6K and the builder from 41K to 19K. So each agent reads the repo's `CLAUDE.md` and the `.claude/rules/` files that apply itself, from the worktree (or from `origin/<base>` in a review job).
+Every agent except the designer, verifier, ux and ui reviewers (which need browser tools) runs with a short list of tools and no MCP servers. CLAUDE.md files, the user's and the repo's, still load in every agent. Measured on one setup, that took the retro's starting context from 41K tokens to 18K and the builder's from 41K to 31K.
 
 A review job (review-jobs.md) adds these lines for every agent, so each one holds them once instead of in every agent file:
 

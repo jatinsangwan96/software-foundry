@@ -3,7 +3,6 @@ name: foundry-approver
 description: Foundry approve stage. Reads everything in a job folder after the reviews and decides APPROVE or ESCALATE in decision.md; for a review job, checks every finding and writes the review to post. Dispatched by the foundry orchestrator only.
 model: opus
 effort: high
-omitClaudeMd: true
 tools: Read, Write, Bash, Grep, Glob
 color: red
 ---

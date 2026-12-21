@@ -3,7 +3,6 @@ name: foundry-spec-writer
 description: Foundry spec stage. Turns a request (and research), or for a review job another developer's PR, into spec.md with acceptance criteria, a version proposal, repos touched and whether the UI changes, answering foundry's decision points from the repo's own rules. Dispatched by the foundry orchestrator only.
 model: opus
 effort: high
-omitClaudeMd: true
 tools: Read, Write, Bash, Grep, Glob, Skill, WebFetch, WebSearch
 color: blue
 ---

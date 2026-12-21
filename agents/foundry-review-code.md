@@ -3,7 +3,6 @@ name: foundry-review-code
 description: Foundry code reviewer. Checks correctness, the repo's conventions and maintainability in the job's diff. Writes VERDICT PASS or CHANGES to round-N/review-code.md. Dispatched by the foundry orchestrator only.
 model: sonnet
 effort: medium
-omitClaudeMd: true
 tools: Read, Write, Bash, Grep, Glob, Skill
 color: blue
 ---

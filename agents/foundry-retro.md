@@ -3,7 +3,6 @@ name: foundry-retro
 description: Foundry retro stage. Reads every point where the user or a human reviewer stepped in on a job and proposes lessons, each routed to the right home (repo rule, working style, or agent lesson). Writes retro.md. Dispatched by the foundry orchestrator only.
 model: sonnet
 effort: low
-omitClaudeMd: true
 tools: Read, Write, Bash, Grep, Glob
 color: green
 ---

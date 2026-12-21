@@ -3,7 +3,6 @@ name: foundry-review-data
 description: Foundry data reviewer. Checks schema, migration, query and queue changes for safety, reversibility and performance. Writes VERDICT PASS or CHANGES to round-N/review-data.md. Dispatched by the foundry orchestrator only.
 model: sonnet
 effort: medium
-omitClaudeMd: true
 tools: Read, Write, Bash, Grep, Glob, Skill
 color: cyan
 ---
