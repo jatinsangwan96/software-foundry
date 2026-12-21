@@ -21,7 +21,7 @@ Read these first. They are the contract for this run:
 - `repo_path` is the main checkout, `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`, and `gh repo view --json name,nameWithOwner`. A URL must point at this repo; if it does not, say which repo to run it from and skip it.
 - Each PR must be open: `gh pr view <n> --json state,author`. Skip a closed or merged one, and say so.
 - Skip a PR the active `gh` account wrote: that is your own work, reviewed by foundry's own jobs.
-- Skip a PR that already has a review job not `done` or `abandoned` (`board.json`, matching `repo` and `pr.number`), and name that job.
+- Skip a PR that already has a review job not `done` or `abandoned`, and name that job: a `board.json` entry with `type: review`, the same `repo`, and `pr` equal to `"#<n>"` (board.json keeps `pr` as that string; `job.json` has `pr.number`).
 - With nothing left, stop.
 
 ## 2. Create the jobs
