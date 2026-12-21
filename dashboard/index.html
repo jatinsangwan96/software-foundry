@@ -193,7 +193,7 @@ const V = {
   empty: (n, i) => `<div class="empty">${i === 10 ? "Nothing shipped" : "Bay empty"}<small>no boxes at ${n.toLowerCase()}</small></div>`,
   card: (j, s) => btn(j, rc(j.repo), `<span class="no2"><span class="bx">${esc(j.id)}</span><span class="rp">${esc(j.repo)}</span><span class="ag">${age(j)}</span></span>
     <span class="pl">${kind(j) === "you" ? `<span class="call"><span>${j.status === "escalated" ? "Escalated · your call" : "Your call"}</span></span>` : ""}${ttl(j)}
-    <span class="kv">${j.type === "hotfix" ? `<span class="hot">HOTFIX</span>` : j.type === "review" ? `<span class="rev">REVIEW</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${esc(partOf(j))}</span>` : ""}</span>
+    <span class="kv">${TAGS[j.type] ? `<span class="${TAGS[j.type]}">${esc(j.type.toUpperCase())}</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${esc(partOf(j))}</span>` : ""}</span>
     ${msg(j) ? `<span class="m">${kind(j) === "other" ? "<b>SEALED</b>" : ""}${esc(msg(j))}</span>` : ""}
     ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}</span>`),
   group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${esc(j.id)}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
@@ -202,7 +202,8 @@ const V = {
 };
 /* ---- shared board engine: data, ages, filter, theme, fixed-width horizontal board ---- */
 /* No sample data: the board shows only what board.json says. */
-const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["build","verify"]],["Review",["review"]],["Approve",["approve","escalated","post"]],["Human review",["pr","merge","posted"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
+const TAGS = {hotfix: "hot", review: "rev"};
+const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["build","verify"]],["Review",["review"]],["Approve",["approve","escalated","post-review"]],["Human review",["pr","merge","posted"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
 const REV = ["verifier","security","code","ux","ui","compat","data"];
 const CHIP = {P:["p","✓","pass"],X:["x","✕","changes"],".":["r","•","running"],"-":["n","–","did not run"]};
 const $ = s => document.querySelector(s);
@@ -233,7 +234,7 @@ function rounds(j, tag = "R") {
 function label(j) {
   const w = kind(j) === "you" ? "Waiting on you: " + msg(j) : kind(j) === "other" ? "Waiting on someone else: " + msg(j) : msg(j);
   const rs = j.rounds.map((r, i) => `round ${i + 1} ` + r.map((s, k) => REV[k] + " " + (CHIP[s] || CHIP["-"])[2]).join(", ")).join("; ");
-  return [j.id, j.title, j.repo, j.type === "hotfix" || j.type === "review" ? j.type : "", j.status, w, ver(j), age(j) + " old", intv(j), partOf(j) && "part of " + partOf(j), rs].filter(Boolean).join(". ");
+  return [j.id, j.title, j.repo, TAGS[j.type] ? j.type : "", j.status, w, ver(j), age(j) + " old", intv(j), partOf(j) && "part of " + partOf(j), rs].filter(Boolean).join(". ");
 }
 const btn = (j, cls, inner) => `<button type="button" class="card ${cls} k-${kind(j) || "none"} s-${esc(j.status)}${j.type === "hotfix" ? " hot" : ""}" data-id="${esc(j.id)}" aria-label="${esc(label(j))}">${inner}</button>`;
 function kids(j) {

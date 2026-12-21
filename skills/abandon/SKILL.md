@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # /foundry:abandon
 
-Arguments: $ARGUMENTS. Read ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
+Arguments: $ARGUMENTS. Read ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md, ${CLAUDE_PLUGIN_ROOT}/references/review-jobs.md (for a review job) and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
 
 1. Load the job and show its status, PR and branch. AskUserQuestion: **abandon <id> <title>?** Include whether its branch has been pushed.
 2. If a PR is open: `gh pr close <n> --comment "<reason>"`. Ask before deleting the remote branch, and keep it by default. A review job's PR belongs to someone else: never close it, comment on it or touch its branch. Skip this step.

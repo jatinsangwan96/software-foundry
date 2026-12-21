@@ -4,7 +4,7 @@ These are not negotiable. Each line comes from a real failure.
 
 ## Merging
 - A merge needs all three: (1) an approving review from another developer **submitted after the last commit's timestamp**, (2) green required checks, (3) the user's explicit yes at the merge stop. This holds even when the platform would allow more, for example an unprotected branch.
-- Foundry never approves a PR and never asks the PR author to approve their own PR.
+- Foundry never approves its own PR and never asks the PR author to approve their own PR. On someone else's PR, a review job posts an approval only when the user picks it at the post-review stop (review-jobs.md § Posting).
 - Check approval freshness:
   `gh pr view <n> --json reviews,commits --jq '{last: .commits[-1].committedDate, approvals: [.reviews[] | select(.state=="APPROVED") | .submittedAt]}'`
   At least one approval must have a timestamp later than `last`.
@@ -23,6 +23,7 @@ These are not negotiable. Each line comes from a real failure.
 - Compare only against `origin/<base>`, never the local `<base>` branch. The local branch belongs to the user's checkout and is often behind (job 002's reviewers all found `dev` stale). Fetch first: `git -C <repo_path> fetch origin <base>`. Every diff, log and file list a stage takes against the base uses `origin/<base>`.
 - Back-merges and releases use a temporary worktree, `~/.claude/foundry/worktrees/_tmp-<op>-<ts>`, that is removed afterwards with `git worktree remove`.
 - When a job ends, stop its preview and release its port (`preview.md` § Stop), then remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
+- A review job (review-jobs.md) is the one exception to the two rules above: its worktree is detached at the PR's head commit (`worktree add --detach <wt> <head>`), it creates no branch, and it is removed with `worktree remove --force`, since nothing of foundry's lives in it and the gate's or the install's leftovers would block a plain remove.
 
 ## Tool versions
 - The verifier records `node -v`, the package manager version, `python --version` and whatever the gate uses, and compares them with the versions CI pins (`.nvmrc`, `engines`, the workflow's `node-version`). A mismatch is reported as a warning. (A test passed on Node 22.22 and failed on CI's 22.23.)

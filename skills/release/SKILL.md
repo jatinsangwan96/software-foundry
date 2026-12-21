@@ -12,7 +12,7 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md, ${CLAUDE_PLUGIN_ROOT}/refer
 ## 1. What is waiting
 - Read `config.base.release`, for example `{from: dev, to: main}`. If there is none, say the repo has no release flow and stop.
 - `git -C <repo_path> fetch origin`. Then `gh api repos/{o}/{r}/compare/<to>...<from>` and list its commits and the PRs they came from (`gh pr list --state merged --base <from> --search <sha>`, or the PR numbers in the commit subjects).
-- Mark each PR as a foundry job (match `job.json.pr`) or hand-made.
+- Mark each PR as a foundry job (match `job.json.pr` of a job whose `type` is not `review`) or hand-made. A review job's PR is someone else's work that foundry only reviewed: list it as hand-made, and never move a review job's status.
 - Show the table. Ask with AskUserQuestion: **all ready to release?**
 
 ## 2. Version and branch
