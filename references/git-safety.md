@@ -22,7 +22,7 @@ These are not negotiable. Each line comes from a real failure.
 - Never switch branches, stash or reset in `repo_path`. All work happens in `~/.claude/foundry/worktrees/<id>-<slug>`, created with `git -C <repo_path> worktree add -b <branch> <wt> origin/<base>` after `git -C <repo_path> fetch origin <base>`.
 - Compare only against `origin/<base>`, never the local `<base>` branch. The local branch belongs to the user's checkout and is often behind (job 002's reviewers all found `dev` stale). Fetch first: `git -C <repo_path> fetch origin <base>`. Every diff, log and file list a stage takes against the base uses `origin/<base>`.
 - Back-merges and releases use a temporary worktree, `~/.claude/foundry/worktrees/_tmp-<op>-<ts>`, that is removed afterwards with `git worktree remove`.
-- When a job ends, stop its preview (`preview.md` § Stop), then remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
+- When a job ends, stop its preview and release its port (`preview.md` § Stop), then remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
 
 ## Tool versions
 - The verifier records `node -v`, the package manager version, `python --version` and whatever the gate uses, and compares them with the versions CI pins (`.nvmrc`, `engines`, the workflow's `node-version`). A mismatch is reported as a warning. (A test passed on Node 22.22 and failed on CI's 22.23.)
