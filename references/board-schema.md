@@ -15,7 +15,9 @@
   worktrees/<id>-<slug>/         builder checkout, removed when the job ends
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html
+    pr.md                        review job: the reviewed PR's description, commits and partner PRs
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md
+              review-post.json   review job: the review as posted
     decision.md  retro.md
 ```
 
@@ -39,6 +41,7 @@
   "branch": "feat/3.27.0_notes-search",
   "version": "3.27.0",
   "worktree": "~/.claude/foundry/worktrees/007-notes-search",
+  "run_code": null,
   "preview": { "port": 4101, "pid": null, "started": null },
   "pr": { "number": 381, "url": "...", "draft": false },
   "round": 1,
@@ -59,6 +62,8 @@
 ### status (one value; dashboard column in brackets)
 
 `intake` [Intake] → `research` [Spec] → `spec` [Spec] → `design` [Design] → `plan` [Plan, waiting on you] → `build` [Build] → `verify` [Build] → `review` [Review] → `approve` [Approve] → `escalated` [Approve, waiting on you] → `pr` [Human review] → `merge` [Human review, waiting on you] → `deploy-dev` [On dev, waiting on you] → `on-dev` [On dev] → `live` [Live] → `live-awaiting-backmerge` [Live, waiting on you] → `done` [Done] · `abandoned` [Done]
+
+A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post-review` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`, or to `abandoned` or `escalated` [Approve, waiting on you]. Its `pr` in `job.json` is the reviewed PR, with `head` (the reviewed commit) and `author`, and its `board.json` entry has `pr: "#<n>"` as for any job. `run_code` (null for other jobs) says whether anything runs the PR's code. Each `rounds` entry gets the posted review's `id`.
 
 A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
 

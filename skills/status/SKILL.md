@@ -7,10 +7,10 @@ disable-model-invocation: true
 
 # /foundry:status
 
-Read ${CLAUDE_PLUGIN_ROOT}/references/drive.md, ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
+Read ${CLAUDE_PLUGIN_ROOT}/references/drive.md, ${CLAUDE_PLUGIN_ROOT}/references/review-jobs.md (for review jobs), ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
 
 1. Load `~/.claude/foundry/board.json`. Take every job not `done` or `abandoned`, or only $ARGUMENTS if an id is given.
-2. For each job, read its `job.json` and run drive.md from its current status. Jobs in `pr` poll GitHub. Jobs in `on-dev` check whether a release has merged them (main contains the merge commit: `gh api repos/{o}/{r}/compare/<main>...<sha> --jq .status` is `behind` or `identical`), and if so move to `live`.
+2. For each job, read its `job.json` and run drive.md from its current status. Jobs in `pr` poll GitHub. Review jobs follow review-jobs.md, and those in `posted` poll their PR (§ posted). Jobs in `on-dev` check whether a release has merged them (main contains the merge commit: `gh api repos/{o}/{r}/compare/<main>...<sha> --jq .status` is `behind` or `identical`), and if so move to `live`.
 3. Jobs from another repo: use that job's `repo_path` and its config, never the current directory's.
 4. Collect the stops (waiting on you), then handle them one at a time with AskUserQuestion.
 5. Finish with a table: id · title · repo · status · waiting on · what moves it. Add one line with the interventions trend, which is the count per job for the last five finished jobs.

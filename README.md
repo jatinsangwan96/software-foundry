@@ -53,6 +53,7 @@ To override a stage's model for one repo, use the config's `models` block.
 | `/foundry:release` | Releases the integration branch to production in one PR, then merges, tags, back-merges and deploys |
 | `/foundry:backmerge` | Merges production back into the integration branch |
 | `/foundry:abandon <id>` | Stops a job and runs its retro |
+| `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
 | `/foundry:board` | Opens the local board at `http://127.0.0.1:48484` |
 
 ## What foundry writes where
@@ -72,7 +73,7 @@ Foundry never merges on its own. A merge needs three things: an approval from an
 skills/<command>/SKILL.md      one skill per command
 agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
-                               preview, intake/backlog, notify/slack
+                               preview, review jobs, intake/backlog, notify/slack
 dashboard/index.html           the board
 ```
 
