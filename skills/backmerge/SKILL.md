@@ -3,6 +3,7 @@ name: backmerge
 description: Merge the production branch back into the integration branch after a hotfix or squashed release, in a temporary worktree (or through a PR where the branch is protected), and close out waiting hotfix jobs.
 argument-hint: ""
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:backmerge

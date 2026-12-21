@@ -148,7 +148,7 @@ Each must pass; until a `/ship` command exists, these are the gate.
 2. **Every JSON file parses:**
    `git ls-files -z '*.json' | xargs -0 -n1 python3 -m json.tool > /dev/null` prints nothing.
 3. **Nothing private ships:**
-   `git grep -n -i -F -f ~/.claude/foundry/private-names.txt -- agents skills references dashboard README.md .claude-plugin .claude`
+   `git grep -n -i -F -f ~/.claude/foundry/private-names.txt -- agents skills references dashboard scripts README.md .claude-plugin .claude`
    prints nothing. Commit, PR, merge and tag messages are public too: before using a message
    file, `grep -i -F -f ~/.claude/foundry/private-names.txt <file>` must print nothing. The list of company, repo and people names lives outside this repo on purpose,
    so the names never enter it. Use generic examples instead (`my-app`, `@alice, @bob`).

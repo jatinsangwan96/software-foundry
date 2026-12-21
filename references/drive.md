@@ -18,13 +18,13 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
 **plan** (a stop) → set `waiting_on: you` and `wait: "Approve the plan"`.
-- Show the user: the summary, the version, the branch, the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`).
+- Show the user: the summary, the version, the branch, the complexity and the builder model it gives (loop.md § Agent prompts, Builder model), the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`).
 - Run any interactive skill mapped to `spec` or `design` here, in the user's session.
 - AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
 - **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.
 - **Approve**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
 
-**build** → `mkdir J/round-N`. Resume or dispatch the builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
+**build** → `mkdir J/round-N`. Dispatch a fresh builder with the model from loop.md § Agent prompts, Builder model, and record it (`--chip N builder=<model>`). Never resume an earlier round's builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
 
 **verify** → if the job's preview is still running from an interrupted run, stop it (preview.md § Stop). Dispatch `foundry:foundry-verifier` with the gate. With `config.preview`, verify runs in two steps, so the gate never runs beside the dev server (a build and a dev server can share an output folder): the first dispatch gets `Preview: after the gate`. When its `verify.md` says `VERDICT: GATE PASS`, start the preview (preview.md § Start) and send the verifier its preview line, `Preview: <url>` or `Preview: none: <reason>`. Resume it with `SendMessage` when its agentId is from this session; otherwise dispatch a fresh verifier with the same contract and that line. It checks the criteria and rewrites `verify.md` with the final verdict. Without `config.preview`, one dispatch gets `Preview: none: no preview configured`. FAIL: stop the preview, then log `failed-round`. If `rework_rounds < 2`, increment it and go to **build** with N+1. If not, go to **approve**. PASS: go to **review**.
 
@@ -32,11 +32,11 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **approve** → dispatch `foundry:foundry-approver`. APPROVE: go to **pr**. ESCALATE: go to **escalated**.
 
-**escalated** (a stop) → show the decision's question. AskUserQuestion: **Rework with my instruction** (write `round-N+1/rework.md`, log `overrule` or `rework`, reset `rework_rounds`, then **build**) / **Open as draft PR anyway** (log `overrule`, then **pr** as a draft) / **Abandon**.
+**escalated** (a stop) → show the decision's question. AskUserQuestion: **Rework with my instruction** (write `round-N+1/rework.md`, log `overrule` or `rework`, reset `rework_rounds`, record the round's builder as Opus with `--chip N+1 builder=opus`, then **build**) / **Open as draft PR anyway** (log `overrule`, then **pr** as a draft) / **Abandon**.
 
 **pr** (first entry):
 1. Dispatch `foundry:foundry-retro` (pre-PR). Show each proposed lesson and ask about each one (AskUserQuestion, multiSelect). Apply the approved lessons:
-   - codebase: the builder adds it as a separate commit in the worktree. Resume it with the exact snippet.
+   - codebase: a fresh builder adds it as a separate commit in the worktree. Dispatch it with `model: "sonnet"`, the usual contract plus `Task: lesson commit`, the rule file and the exact snippet (foundry-builder § Lesson commit).
    - working-style: append to `~/.claude/rules/working-style.md` (create it with a `# Working style` heading if it is missing).
    - agent: append to `H/lessons/<agent>.md`.
 2. `git -C <wt> log --stat origin/<base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
@@ -56,4 +56,4 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 **on-dev / live / live-awaiting-backmerge / done / abandoned** → when the job first enters one of these, run the closing retro (only interventions since pre-PR). Its codebase lessons are appended to `H/repos/<repo>/pending-rules.md` because the PR has merged, and the next job's spec picks them up. When the job enters on-dev, live-awaiting-backmerge or abandoned, stop its preview and release its port (preview.md § Stop), then remove the worktree.
 
 ## Every transition
-Update `job.json`, then `board.json` (with chips and files), then print one line: `<id> <title>: <old> → <new>`. At a stop or a wait, print the job's state and what moves it on.
+Run the board script once (board-schema.md § Writing rules): it updates `job.json`, rebuilds the job's `board.json` entry with its chips and files, and prints the line `<id> <title>: <old> → <new>`. Put every change of the transition (status, wait, chips, intervention) in that one call. At a stop or a wait, print the job's state and what moves it on, then the session tip (loop.md § Keeping the orchestrator small).

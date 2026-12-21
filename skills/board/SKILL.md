@@ -3,6 +3,7 @@ name: board
 description: Open the foundry board, a local page showing every job's stage, round chips, interventions and what each job is waiting on. Click a card to read its files.
 argument-hint: "[stop]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:board

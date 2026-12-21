@@ -3,6 +3,7 @@ name: abandon
 description: Stop a foundry job. Closes its PR if one is open, removes its worktree, runs the closing retro on why it stopped, and marks it abandoned.
 argument-hint: "<job-id> [reason]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:abandon

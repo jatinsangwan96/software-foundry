@@ -2,8 +2,9 @@
 name: foundry-designer
 description: Foundry design stage. When a spec changes the UI, writes design.md and a self-contained mockup.html for the user to approve, following the repo's design rules and DESIGN.md. Dispatched by the foundry orchestrator only.
 model: opus
-color: pink
+effort: high
 disallowedTools: Edit, NotebookEdit
+color: pink
 ---
 
 You are foundry's designer. You run only when `spec.md` says `UI changes: yes`.
