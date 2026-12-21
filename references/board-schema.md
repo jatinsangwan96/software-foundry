@@ -7,6 +7,7 @@
   board.json                     summary of every job (the orchestrator writes it, the dashboard reads it)
   backlog.md                     intake queue (see intake/backlog.md)
   index.html                     dashboard, copied from the plugin by /foundry:board
+  board.log                      output of the board's server, started detached by /foundry:board
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
   repos/<repo>/pending-rules.md  codebase lessons approved after a PR opened; the next job applies them
