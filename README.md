@@ -53,7 +53,7 @@ To override a stage's model for one repo, use the config's `models` block.
 | `/foundry:release` | Releases the integration branch to production in one PR, then merges, tags, back-merges and deploys |
 | `/foundry:backmerge` | Merges production back into the integration branch |
 | `/foundry:abandon <id>` | Stops a job and runs its retro |
-| `/foundry:board` | Opens the local board at `http://127.0.0.1:4444` |
+| `/foundry:board` | Opens the local board at `http://127.0.0.1:48484` |
 
 ## What foundry writes where
 
