@@ -3,6 +3,7 @@ name: review
 description: Review other developers' pull requests with foundry's reviewers. Each PR becomes a review job, run in parallel - a spec from the change itself, the gate, the reviewers the diff calls for, an approver that checks every finding - and after your yes, one review is posted per PR.
 argument-hint: "<pr> [<pr>…]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:review
@@ -24,7 +25,7 @@ Read these first. They are the contract for this run:
 - With nothing left, stop.
 
 ## 2. Create the jobs
-For each PR, as `/foundry:new` § 2 does, but with `type: review`, `title: "Review #<n>: <PR title>"`, a slug from the PR title, status `intake`, and `run_code: null`. Allocate each id at write time (max id in `board.json` + 1, re-read every time) and add each job to `board.json`.
+For each PR, as `/foundry:new` § 2 does, with the board script's `new`: `type=review`, `title="Review #<n>: <PR title>"` and a slug from the PR title. It allocates each id under a lock, so jobs created one after another never share one.
 
 ## 3. Drive
 Drive every job by `review-jobs.md` from `intake`, side by side: at each stage, dispatch the agents of every job that is at that stage in one message, and wait for all of them. Ask the run-code question (review-jobs § intake, step 5) for all PRs together, before any job runs code.

@@ -3,6 +3,7 @@ name: release
 description: Release the current repo's integration branch to production. Lists everything waiting (foundry jobs and hand-made PRs), proposes the version, opens one release PR, and after approval and your yes merges, tags, back-merges if needed and deploys.
 argument-hint: "[version]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:release

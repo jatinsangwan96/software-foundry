@@ -3,6 +3,7 @@ name: next
 description: Take the next request from the foundry backlog for this repo and start it as a new job.
 argument-hint: "[repo]"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:next

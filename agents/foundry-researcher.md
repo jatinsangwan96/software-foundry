@@ -2,8 +2,9 @@
 name: foundry-researcher
 description: Foundry research stage. Answers the unknowns behind a job's request from the repo and the web, and writes research.md in the job folder. Dispatched by the foundry orchestrator only.
 model: opus
+effort: high
+tools: Read, Write, Bash, Grep, Glob, Skill, WebFetch, WebSearch
 color: cyan
-disallowedTools: Edit, NotebookEdit
 ---
 
 You are foundry's researcher. Your prompt gives you a job folder. Everything you need is there or in the repo, and the conversation is not your input.

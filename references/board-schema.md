@@ -8,6 +8,7 @@
   backlog.md                     intake queue (see intake/backlog.md)
   index.html                     dashboard, copied from the plugin by /foundry:board
   board.pid                      process ID of the board's server, so /foundry:board stop ends only that process
+  board.lock                     held by the board script while it writes, so two writers never overwrite each other
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
@@ -46,8 +47,7 @@
   "pr": { "number": 381, "url": "...", "draft": false },
   "round": 1,
   "rework_rounds": 0,
-  "rounds": [{ "n": 1, "verify": "PASS", "reviews": { "security": "PASS", "code": "CHANGES" } }],
-  "builder_agent": "agent id from this session, or null",
+  "rounds": [{ "n": 1, "builder": "sonnet", "verify": "PASS", "reviews": { "security": "PASS", "code": "CHANGES" } }],
   "skills_used": { "build": ["..."] },
   "tag": [],
   "research": false,
@@ -88,10 +88,13 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 }
 ```
 
-`rounds` holds chips in this order: verifier, security, code, ux, ui, then compat and data if they ran. `P` means PASS, `X` means CHANGES or FAIL, `.` means still running, and `-` means the reviewer did not run. `files` lists the paths relative to the job folder, which the dashboard opens when you click.
+`rounds` holds chips in this order: verifier, security, code, ux, ui, then compat and data, both present when either ran in any round. `P` means PASS, `X` means CHANGES or FAIL, `.` means still running, and `-` means the reviewer did not run. `files` lists the paths relative to the job folder, which the dashboard opens when you click.
 
 ## Writing rules
 
-- Update `job.json` first, then its entry in `board.json`. Write each one whole: read it, change it, write a temporary file, then `mv` it over the original. Never edit a file in place with sed.
-- Every write sets `updated`.
+- Write through the board script, `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py` (write the expanded path: loop.md). It updates `job.json` first, then rebuilds the job's `board.json` entry from it and the files in the job folder, each written whole under `board.lock`, sets `updated`, and prints the transition line.
+  - `board.py new <slug> title="…" repo=… type=… …` creates a job: it takes the next id, makes the job folder, writes `job.json` with every field above at its default, adds the board entry, and prints the folder's path.
+  - `board.py set <job folder> status=review waiting_on=null --chip 2 verify=PASS security=running --intervene failed-round "<note>" --note "reviewers, round 2"` changes a job. `--chip N` takes `verify`, `builder` and `id` (a review job's posted review) for the round itself, and a reviewer name for its chip; its group ends at the first other key, so job fields can follow it. Values are read as JSON when they parse (`null`, `2`, `{"number": 381, …}`), otherwise as text; a dotted key sets a nested field (`preview.port=4101`). A status change without `--note` clears the board's note.
+  - Its usage text (`board.py --help`) lists every option.
+- Never edit `job.json` or `board.json` by hand or with sed. If the script fails, show its error and stop.
 - Parent and child fields exist from phase 1 so that phase 3 can add to them without a migration. In phase 1 they stay `null` and `[]`.

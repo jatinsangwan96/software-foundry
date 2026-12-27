@@ -3,6 +3,7 @@ name: publish
 description: Mark a foundry job's draft pull request ready for review and send the review request the repo's config describes.
 argument-hint: "<job-id>"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:publish

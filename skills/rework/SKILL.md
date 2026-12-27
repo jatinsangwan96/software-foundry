@@ -3,6 +3,7 @@ name: rework
 description: Send a foundry job back to the builder with your own instruction, starting a new round that goes through verify, review and approval again.
 argument-hint: "<job-id> <instruction>"
 disable-model-invocation: true
+model: sonnet
 ---
 
 # /foundry:rework
