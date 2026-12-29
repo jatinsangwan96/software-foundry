@@ -35,7 +35,6 @@ function commands(list) {
 function live([board, backlog, sessions, repos]) {
   const over = ["done", "abandoned"], jobs = (board?.jobs || []).filter(j => !over.includes(j.status)), you = jobs.filter(j => j.waiting_on === "you");
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
-  $("#off").hidden = !!backlog;
   $("#calls").hidden = !you.length;
   $("#callrows").innerHTML = you.map(j => `<div class="call"><b>${esc(j.id)}</b><div><p>${esc(j.title)}</p><small>${esc(j.repo)}: ${esc(j.wait || j.status)}</small></div>${copy(sessions?.[j.id] ? "claude attach " + sessions[j.id] : "/foundry:status " + j.id)}</div>`).join("");
   $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
@@ -50,22 +49,34 @@ async function tick() {
   if (document.hidden) return;
   const get = u => getJSON(u).catch(() => null);
   const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos"].map(get));
-  if (all[1]) delete all[1].token;
+  $("#off").hidden = !!all[1];
+  if (!all[1]) return; /* offline: keep showing what was last known */
+  delete all[1].token;
+  if (!plugin) load();
   const k = JSON.stringify(all); if (k !== last) { last = k; live(all); }
+}
+/* for a browser that refuses clipboard access */
+function oldCopy(text) {
+  const t = Object.assign(document.createElement("textarea"), {value: text}), back = document.activeElement;
+  t.style.cssText = "position:fixed;opacity:0"; document.body.append(t); t.select();
+  const ok = document.execCommand("copy"); t.remove(); back?.focus(); return ok;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-copy]"); if (!b) return;
-  const was = b.textContent;
-  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch { b.textContent = "Press ⌘C"; getSelection().selectAllChildren(b.closest(".cmd")?.querySelector("code") || b); }
-  setTimeout(() => b.textContent = was, 1200);
+  b._label ??= b.textContent;
+  const ok = await navigator.clipboard.writeText(b.dataset.copy).then(() => true, () => oldCopy(b.dataset.copy));
+  b.textContent = ok ? "Copied" : "Not copied";
+  clearTimeout(b._back); b._back = setTimeout(() => b.textContent = b._label, 1200);
 });
 $("#way").innerHTML = WAY.map(([n, t, you]) => `<li${you ? ' class="you"' : ""}><b>${n}</b><small>${t}</small></li>`).join("");
 $("#never").innerHTML = NEVER.map(t => `<li>${t}</li>`).join("");
 $("#where").innerHTML = WHERE.map(([p, t]) => `<div><dt><code>${esc(p)}</code></dt><dd>${t}</dd></div>`).join("");
-getJSON("/api/plugin").then(p => {
+let plugin = null;
+const load = () => getJSON("/api/plugin").then(p => {
+  plugin = p;
   $("#ver").textContent = p.version;
   commands(p.commands);
   $("#agents").innerHTML = p.agents.map(a => ({...a, name: a.name.replace(/^foundry-/, "")})).sort((a, b) => place(a.name) - place(b.name)).map(a => { const s = sentences(a.description).filter(x => !/^Foundry .* (stage|reviewer)\.$/.test(x) && !/^Dispatched|^Writes VERDICT/.test(x)); return `<div class="ln"><b>${esc(a.name)}</b><small>${esc(a.model)}</small><p>${esc(s[0] || "")}</p></div>`; }).join("");
-}).catch(() => { $("#off").hidden = false; });
+}).catch(() => { /* tick says it is offline, and loads this once the server answers */ });
 document.addEventListener("visibilitychange", tick);
-tick(); setInterval(tick, 5000);
+load(); tick(); setInterval(tick, 5000);

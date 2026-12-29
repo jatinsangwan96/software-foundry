@@ -37,9 +37,13 @@ function draw() {
   const n = (k, v) => items.filter(d => d[k] === v).length, pick = f => v => { f(v); shown = STEP; $("#list").scrollTop = 0; draw(); };
   choice($("#src"), {label: "Source", value: src, onChange: pick(v => src = v), options: [{value: "", text: "All"}, ...sources.map(s => ({value: s, text: s, note: n("source", s)}))]});
   choice($("#rp"), {label: "Repo", select: true, value: rp, onChange: pick(v => rp = v), options: [{value: "", text: "All repos", note: items.length}, ...repos.map(r => ({value: r, text: r, note: n("repo", r)}))]});
+  /* keep the first row in view where it is, whatever is added above it */
+  const list = $("#list"), edge = list.getBoundingClientRect().top + 40, top = list.scrollTop > 0 && [...list.querySelectorAll(".tx")].map(t => [t.dataset.t, t.closest(".row").getBoundingClientRect()]).find(([, r]) => r.bottom > edge);
   const a = document.activeElement, key = a && ["go", "c", "t"].find(k => a.dataset[k] !== undefined), val = key && a.dataset[key], all = a && a.id === "all";
   $("#list").innerHTML = `<div class="row head"><input type="checkbox" id="all" aria-label="Select everything shown"${ready.length ? "" : " disabled"}><div>Request</div><div>Repo</div><div>Source</div><div></div></div>` +
     (v.slice(0, shown).map(row).join("") + (v.length > shown ? `<div class="none" id="more">${v.length - shown} more…</div>` : "") || `<div class="none">${items.length ? "Nothing in the backlog matches this." : live ? "The backlog is empty. Add a request with <code>/foundry:new --later &lt;request&gt;</code>." : ""}</div>`);
+  const same = top && list.querySelector(`[data-t="${CSS.escape(top[0])}"]`);
+  if (same) list.scrollTop += same.closest(".row").getBoundingClientRect().top - top[1].top;
   if (v.length > shown) more.observe($("#more"));
   picked();
   if (all) $("#all").focus();

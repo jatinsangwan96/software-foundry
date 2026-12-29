@@ -26,10 +26,12 @@ theme();
    choice(host, {label, options: [{value, text, note}], value, onChange, select})
    Up to four values are buttons; more become a select. An option whose value is "" ("All …") does not
    count. select: true always gives a select. Call it again on every render: it redraws only when
-   something changed, and never while its menu is open. */
+   something changed. While its menu is open, a new state waits until the menu closes. */
 let ids = 0;
-export function choice(host, {label, options, value, onChange, select = false}) {
+export function choice(host, state) {
+  const {label, options, value, onChange, select = false} = state;
   host._change = onChange;
+  host._next = host._open ? state : null;
   if (host._open) return;
   const key = JSON.stringify([label, options, value, select]);
   if (host._key === key) return;
@@ -61,12 +63,14 @@ export function choice(host, {label, options, value, onChange, select = false}) 
     host._open = true; m.hidden = false; b.setAttribute("aria-expanded", "true");
     m.classList.remove("right"); m.classList.toggle("right", m.getBoundingClientRect().right > innerWidth - 8);
     mark(cur); document.addEventListener("pointerdown", outside, true);
+    b.focus(); /* Safari does not focus a button that is clicked, and the keys are handled there */
   };
   const close = () => {
     host._open = false; m.hidden = true; b.setAttribute("aria-expanded", "false"); b.removeAttribute("aria-activedescendant");
     document.removeEventListener("pointerdown", outside, true);
+    if (host._next) choice(host, host._next);
   };
-  const take = i => { close(); b.focus(); if (options[i] && options[i].value !== value) host._change(options[i].value); };
+  const take = i => { close(); host.querySelector("button").focus(); if (options[i] && options[i].value !== value) host._change(options[i].value); };
   b.onclick = () => host._open ? close() : open();
   b.onblur = e => { if (host._open && !host.contains(e.relatedTarget)) close(); };
   m.onpointerdown = e => e.preventDefault(); /* keep focus on the button */
