@@ -1,85 +1,63 @@
 import {$, esc, getJSON, saved, save, choice} from "/js/common.js";
+import {KIND, STAGES, REVIEWERS, REVIEW_FILE, kindOf, code, nameOf, over, blank, nth, wholeJobs, doing, result, steps} from "/js/jobs.js";
 
-const rc = r => "r-" + ([...new Set(B.jobs.map(j => j.repo))].sort().indexOf(r) % 4);
-const V = {
-  head: (n, i, js) => `<header class="ch"><span class="no">${pad2(i + 1)}</span><h2>${n}</h2><span class="n">${js.length}</span></header>`,
-  empty: (n, i) => `<div class="empty">${i === 10 ? "Nothing shipped" : "Bay empty"}<small>no boxes at ${n.toLowerCase()}</small></div>`,
-  card: (j, s) => btn(j, rc(j.repo), `<span class="no2"><span class="bx">${esc(j.id)}</span><span class="rp">${esc(j.repo)}</span><span class="ag">${age(j)}</span></span>
-    <span class="pl">${kind(j) === "you" ? `<span class="call"><span>${j.status === "escalated" ? "Escalated · your call" : "Your call"}</span></span>` : ""}${ttl(j)}
-    <span class="kv">${TAGS[j.type] ? `<span class="${TAGS[j.type]}">${esc(j.type.toUpperCase())}</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${esc(partOf(j))}</span>` : ""}</span>
-    ${msg(j) ? `<span class="m">${kind(j) === "other" ? "<b>SEALED</b>" : ""}${esc(msg(j))}</span>` : ""}
-    ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}${kind(j) === "you" && attach(j) ? `<span class="iv">${esc(attach(j))}</span>` : ""}</span>`),
-  group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${esc(j.id)}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
-    <span class="kv"><span>cross-repo, from ${esc(j.repo)}</span>${intv(j) ? `<span>${intv(j)}</span>` : ""}</span>
-    <span class="tb">${kids(j).map(c => `<span class="tr ${c.k}"><span>${esc(c.id)}</span><span>${esc(c.repo)}</span><span><span>${esc(c.stage)}</span></span></span>`).join("")}</span>`)
-};
-/* ---- shared board engine: data, ages, filter, theme, fixed-width horizontal board ---- */
 /* No sample data: the board shows only what board.json says. */
-const TAGS = {hotfix: "hot", review: "rev"};
-const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["build","verify"]],["Review",["review"]],["Approve",["approve","escalated","post-review"]],["Human review",["pr","merge","posted"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
-const REV = ["verifier","security","code","ux","ui","compat","data"];
-const CHIP = {P:["p","✓","pass"],X:["x","✕","changes"],".":["r","•","running"],"-":["n","–","did not run"]};
 const pad2 = n => String(n).padStart(2, "0");
-let B = {version: 1, updated: null, jobs: []}, repo = saved("foundry-repo") || "all", last = "", live = false;
-
-const stageOf = st => STAGES.findIndex(s => s[1].includes(st));
+let B = {version: 1, updated: null, jobs: []}, W = [], repo = saved("foundry-repo") || "all", last = "", live = false;
+const openLines = new Set(); /* the parts whose steps are open on a card */
 const byId = id => B.jobs.find(j => j.id === id);
-const kind = j => j.waiting_on === "you" ? "you" : j.waiting_on === "other" ? "other" : "";
-const msg = j => j.wait || j.note || "";
-const done = j => stageOf(j.status) === 10;
 function age(j) {
   const m = Math.max(0, Math.round((Date.parse(B.updated) - Date.parse(j.updated)) / 60000));
   return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
 }
-const ver = j => [j.version && "v" + j.version, j.pr].filter(Boolean).join(" · ");
-const intv = j => j.interventions > 0 ? j.interventions + (j.interventions === 1 ? " intervention" : " interventions") : "";
-function partOf(j) {
-  const p = j.parent && byId(j.parent);
-  return p ? `${p.id} · part ${p.children.indexOf(j.id) + 1}/${p.children.length}` : (j.parent ? j.parent : "");
+const hue = r => `style="--h:var(--r${[...new Set(B.jobs.map(j => j.repo))].sort().indexOf(r) % 4})"`;
+const stepList = p => `<ol class="steps">${steps(p).map(s => `<li class="${s.cur ? "cur" : s.w ? "" : "no"}"><b>${s.n}</b><span>${esc(s.w || blank(p))}</span></li>`).join("")}</ol>`;
+/* one line per part: its repo, what it is doing, and its steps when pressed */
+function line(p, j) {
+  const o = openLines.has(p.id), what = j.parts.length > 1 && p !== j.parts[0] ? nameOf(p) : "";
+  return `<div class="ln${over(p) ? " fin" : ""}" ${hue(p.repo)}><button type="button" data-line="${esc(p.id)}" aria-expanded="${o}"><i></i><b>${esc(p.repo)}</b><u></u>${what ? `<em>${esc(what)}</em>` : ""}<span>${esc(doing(p))}</span></button>${o ? stepList(p) : ""}</div>`;
 }
-function rounds(j, tag = "R") {
-  return j.rounds.map((r, i) => `<span class="rd"><span class="rn">${tag}${i + 1}</span>${r.map((s, k) => {
-    const c = CHIP[s] || CHIP["-"]; return `<span class="chip c-${c[0]}" title="${REV[k]}: ${c[2]}">${c[1]}</span>`;
-  }).join("")}</span>`).join("");
+function card(j) {
+  const n = j.parts.length, fin = j.parts.filter(over).length, y = j.calls.length, one = j.parts[0];
+  const ask = p => `<p class="m">${esc((n > 1 ? p.repo + ": " : "") + (p.wait || doing(p)))}</p>${attach(p) ? `<code class="att">${esc(attach(p))}</code>` : ""}`;
+  const say = n > 1 ? (j.going.length ? `${fin} of ${n} parts finished` : `All ${n} parts finished`) : !over(one) && !one.waiting_on && one.wait || "";
+  return `<article class="card kind-${kindOf(j)}${y ? " k-you" : ""}${j.calls.some(p => p.status === "escalated") ? " s-escalated" : ""} s-${esc(j.status)}">
+    <div class="no2"><span class="bx">${esc(code(j))}</span><span class="kd">${KIND[kindOf(j)][1]}${j.type === "hotfix" ? ", urgent" : ""}</span><span class="ag" title="Since the last change">${age(j)}</span></div>
+    <div class="pl">${y ? `<div class="call">${y > 1 ? `Your call, ${y} times` : "Your call"}</div>` : ""}<h3><button type="button" class="t" data-job="${esc(j.id)}">${esc(nameOf(j))}</button></h3>
+    ${y ? j.calls.map(ask).join("") : say ? `<p class="m">${esc(say)}</p>` : ""}
+    <div class="lns">${j.parts.map(p => line(p, j)).join("")}</div></div></article>`;
 }
-function label(j) {
-  const w = kind(j) === "you" ? "Waiting on you: " + msg(j) : kind(j) === "other" ? "Waiting on someone else: " + msg(j) : msg(j);
-  const rs = j.rounds.map((r, i) => `round ${i + 1} ` + r.map((s, k) => REV[k] + " " + (CHIP[s] || CHIP["-"])[2]).join(", ")).join("; ");
-  return [j.id, j.title, j.repo, TAGS[j.type] ? j.type : "", j.status, w, ver(j), age(j) + " old", intv(j), partOf(j) && "part of " + partOf(j), rs].filter(Boolean).join(". ");
-}
-const btn = (j, cls, inner) => `<button type="button" class="card ${cls} k-${kind(j) || "none"} s-${esc(j.status)}${j.type === "hotfix" ? " hot" : ""}" data-id="${esc(j.id)}" aria-label="${esc(label(j))}">${inner}</button>`;
-function kids(j) {
-  return j.children.map(id => { const c = byId(id); return c ? {id, repo: c.repo, stage: STAGES[stageOf(c.status)]?.[0] || c.status, k: kind(c)} : {id, repo: "", stage: "unknown", k: ""}; });
-}
-const gbtn = (j, inner) => `<button type="button" class="grp" data-id="${esc(j.id)}" aria-label="${esc(`Cross-repo job ${j.id}, ${j.title}, ${j.repo}, ${msg(j)}. Children: ` + kids(j).map(c => `${c.id} ${c.repo} at ${c.stage}`).join("; ") + (intv(j) ? ". " + intv(j) : ""))}">${inner}</button>`;
-const ttl = j => `<span class="t" title="${esc(j.title)}">${esc(j.title)}</span>`;
-const ORDER = {you: 0, other: 1, "": 2};
-const sortJobs = js => js.sort((a, b) => ORDER[kind(a)] - ORDER[kind(b)] || Date.parse(b.updated) - Date.parse(a.updated));
+const rank = j => j.calls.length ? 0 : j.other ? 1 : 2;
+const sortJobs = js => js.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
 
 function render() {
-  const all = B.jobs, open = all.filter(j => !done(j));
-  const repos = [...new Set(all.map(j => j.repo))].sort();
+  W = wholeJobs(B.jobs);
+  const open = W.filter(j => j.going.length), repos = [...new Set(B.jobs.map(j => j.repo))].sort();
+  const has = (j, r) => j.parts.some(p => p.repo === r);
   if (repo !== "all" && !repos.includes(repo)) repo = "all";
   $("#cOpen").textContent = open.length;
-  $("#cYou").textContent = open.filter(j => kind(j) === "you").length;
-  $("#cOther").textContent = open.filter(j => kind(j) === "other").length;
-  document.body.dataset.you = open.some(j => kind(j) === "you");
-  const count = r => all.filter(j => j.repo === r && !done(j)).length;
+  $("#cYou").textContent = open.filter(j => j.calls.length).length;
+  $("#cOther").textContent = open.filter(j => j.other).length;
+  document.body.dataset.you = open.some(j => j.calls.length);
   choice($("#filter"), {label: "Repo", select: true, value: repo === "all" ? "" : repo, onChange: v => { repo = v || "all"; save("foundry-repo", repo); render(); },
-    options: [{value: "", text: "All repos", note: open.length}, ...repos.map(r => ({value: r, text: r, note: count(r)}))]});
-  const vis = all.filter(j => repo === "all" || j.repo === repo);
-  const tops = [...document.querySelectorAll(".cb")].map(c => c.scrollTop);
-  $("#cols").innerHTML = STAGES.map((s, i) => {
-    const js = sortJobs(vis.filter(j => stageOf(j.status) === i));
-    const body = js.length ? js.map(j => j.children.length ? V.group(j) : V.card(j, s)).join("") : V.empty(s[0], i);
-    return `<section class="col${i === 10 ? " done" : ""}${js.length ? "" : " is-empty"}${js.some(j => kind(j) === "you") ? " has-you" : ""}" aria-label="${s[0]}, ${js.length} ${js.length === 1 ? "job" : "jobs"}">${V.head(s[0], i, js)}<div class="cb">${body}</div></section>`;
+    options: [{value: "", text: "All repos", note: open.length}, ...repos.map(r => ({value: r, text: r, note: open.filter(j => has(j, r)).length}))]});
+  const vis = W.filter(j => repo === "all" || has(j, repo));
+  const tops = [...document.querySelectorAll(".cb")].map(c => c.scrollTop), f = document.activeElement?.dataset || {};
+  $("#cols").innerHTML = STAGES.map(([name], i) => {
+    const js = sortJobs(vis.filter(j => j.stage === i));
+    return `<section class="col${i === STAGES.length - 1 ? " done" : ""}${js.some(j => j.calls.length) ? " has-you" : ""}" aria-label="${name}, ${js.length} ${js.length === 1 ? "job" : "jobs"}">
+      <header class="ch"><span class="no">${pad2(i + 1)}</span><h2>${name}</h2><span class="n">${js.length}</span></header>
+      <div class="cb">${js.map(card).join("") || `<div class="empty">Bay empty</div>`}</div></section>`;
   }).join("");
+  const back = f.job ? `[data-job="${CSS.escape(f.job)}"]` : f.line ? `[data-line="${CSS.escape(f.line)}"]` : "";
+  if (back) $("#cols").querySelector(back)?.focus({preventScroll: true});
   document.querySelectorAll(".cb").forEach((c, i) => c.scrollTop = tops[i] || 0);
   const d = B.updated ? new Date(B.updated) : null;
   $("#live").dataset.s = live ? "live" : "off";
   $("#live").innerHTML = live ? `<span class="lv">Live</span> <span class="lt">${d ? `updated ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : "no updates yet"}</span>`
     : `<span class="lv">Offline</span> <span class="lt">board.json unreadable</span>`;
-  $("#none").hidden = !(live && !all.length);
+  $("#none").hidden = !(live && !W.length);
+  if (rd.open && !file) reader();
   edges();
 }
 function tick() {
@@ -97,7 +75,7 @@ function norm(b) {
 
 /* sessions the backlog page started: the command that opens each, while it can still be opened */
 let ses = {};
-const attach = j => ses[j.id] && !done(j) ? "claude attach " + ses[j.id] : "";
+const attach = j => ses[j.id] && !over(j) ? "claude attach " + ses[j.id] : "";
 const sessions = () => getJSON("/api/sessions").catch(() => ({}))
   .then(s => { if (JSON.stringify(s) !== JSON.stringify(ses)) { ses = s; render(); } });
 
@@ -119,7 +97,6 @@ function edges() {
   let a = cs.findIndex(c => c.left >= r.left - 1), z = cs.findLastIndex(c => c.right <= r.right + 1);
   if (a < 0) a = 0; if (z < a) z = a;
   $("#pos").innerHTML = a === 0 && z === cs.length - 1 ? `All <b>${cs.length}</b> stages` : `Stages <b>${a + 1}–${z + 1}</b> of ${cs.length}`;
-  V.edges && V.edges(a, z, l, max);
 }
 let settle;
 bd.addEventListener("scroll", () => { requestAnimationFrame(edges); clearTimeout(settle); settle = setTimeout(() => { tgt = null; acc = 0; }, 150); }, {passive: true});
@@ -135,26 +112,69 @@ bd.addEventListener("keydown", e => {
 });
 $("#prev").onclick = () => go(-Math.max(step(), Math.floor(bd.clientWidth / step()) * step()));
 $("#next").onclick = () => go(Math.max(step(), Math.floor(bd.clientWidth / step()) * step()));
-/* click a box: read its files (job.json plus the files board.json lists) */
-const rd = $("#reader"), rf = $("#rfiles"), rt = $("#rtext");
-let cur = null;
-async function show(f) {
-  for (const b of rf.children) b.setAttribute("aria-current", b.dataset.f === f);
-  rt.textContent = "loading…";
-  try {
-    const r = await fetch(`/jobs/${encodeURIComponent(cur.id + "-" + cur.slug)}/${f.split("/").map(encodeURIComponent).join("/")}`, {cache: "no-store"});
-    rt.textContent = r.ok ? await r.text() : `(${r.status}) not found`;
-  } catch (err) { rt.textContent = String(err); }
+/* the job, opened: a track per part, then the chosen part's history and files */
+const rd = $("#reader"), rt = $("#rtext");
+let cur = null, part = null, file = "", rec = {};
+const folder = p => `/jobs/${encodeURIComponent(p.id + "-" + p.slug)}/`;
+const plainFile = f => f.replace(/^round-(\d+)\//, (_, n) => nth(n) + " try: ").replace(/\.(md|json|html)$/, "").replace(/-/g, " ");
+const link = (p, f, text) => (p.files || []).includes(f) ? `<button type="button" class="lk" data-f="${esc(f)}">${text}</button>` : `<span>${text}</span>`;
+function history(p) {
+  const t = p.type === "review" ? "look" : "try";
+  const out = (p.rounds || []).map((r, i) => {
+    const x = result(r), at = `round-${i + 1}/`, items = [];
+    if ((p.files || []).includes(at + "build.md")) items.push(link(p, at + "build.md", "What was built"));
+    if (x.check) items.push(link(p, at + "verify.md", {Passed: "Checks passed", Failed: "Checks failed", Running: "Checks running"}[x.check]));
+    REVIEWERS.forEach((n, k) => { const c = r[k + 1], w = {P: "passed", X: "found problems", ".": "is running"}[c]; if (w) items.push(link(p, `${at}review-${REVIEW_FILE[k]}.md`, `${n[0].toUpperCase() + n.slice(1)} review ${w}`)); });
+    return `<section class="try"><h4>${nth(i + 1)} ${t}</h4><ul>${items.map(x => `<li>${x}</li>`).join("") || "<li>Not finished yet</li>"}</ul></section>`;
+  }).reverse().join("");
+  const WHY = {"plan-change": "You changed the plan", rework: "You asked for changes", overrule: "You overruled a finding", "human-review": "A teammate asked for changes", "failed-round": "A try did not pass", "stop-no": "You said not yet", "post-change": "You changed the review", escalate: "It needed your decision"};
+  const why = (rec.id === p.id && rec.interventions || []).map(i => `<li><b>${esc(WHY[i.kind] || String(i.kind).replace(/-/g, " "))}.</b> ${esc(i.note)}</li>`).join("");
+  return (out || `<p class="dimmed">Nothing has been built in this part${over(p) ? "." : " yet."}</p>`) + (why ? `<section class="try"><h4>Where it stopped or changed</h4><ul>${why}</ul></section>` : "");
 }
+function reader() {
+  const j = W.find(x => x.id === cur), p = j?.parts.find(x => x.id === part) || j?.parts[0];
+  if (!p) return rd.close();
+  part = p.id;
+  $("#rtitle").textContent = nameOf(j);
+  $("#rcode").textContent = `${code(j)}, ${KIND[kindOf(j)][1].toLowerCase()}`;
+  $("#rses").textContent = attach(p);
+  const heads = steps(p).map(s => s.n), url = rec.id === p.id && /^https:\/\//.test(rec.pr?.url || "") ? rec.pr.url : "";
+  $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(x.repo)}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
+  $("#rgrid").style.setProperty("--n", heads.length);
+  const f = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
+  const other = [...(Array.isArray(j.links) ? j.links : []), ...W.filter(x => (Array.isArray(x.links) ? x.links : []).includes(j.id)).map(x => x.id)].filter((x, i, a) => a.indexOf(x) === i).map(byId).filter(Boolean);
+  $("#rfacts").innerHTML = `<h3>${esc(nameOf(p))}</h3><dl>${f("Now", esc(doing(p)))}${f(p.waiting_on ? "Waiting for" : "Note", over(p) ? "" : esc(p.wait))}${f("Repo", esc(p.repo))}${f("Pull request", p.pr ? url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(p.pr)}</a>` : esc(p.pr) : "")}${f("Version", esc(p.version))}${f("Branch", rec.id === p.id && rec.branch ? `<code>${esc(rec.branch)}</code>` : "")}${f("Linked jobs", other.map(x => `<button type="button" class="lk" data-job="${esc(x.parent || x.id)}">${esc(code(x))} ${esc(nameOf(x))}</button>`).join(""))}</dl>
+    <h4>Files</h4><div id="rfiles">${["job.json", ...(p.files || []).filter(x => x !== "job.json" && /\.(md|json|html)$/.test(x))].map(x => `<button type="button" class="lk" data-f="${esc(x)}" title="${esc(x)}"${x === file ? ' aria-current="true"' : ""}>${esc(plainFile(x))}</button>`).join("")}</div>`;
+  $("#rlog").hidden = !!file; $("#rfile").hidden = !file;
+  if (!file) $("#rlog").innerHTML = history(p);
+}
+async function openPart(id) {
+  part = id; file = ""; rec = {}; reader();
+  const p = byId(part), got = p && await getJSON(folder(p) + "job.json").catch(() => null);
+  if (got && part === id) { rec = got; if (!file) reader(); }
+}
+async function show(f) {
+  file = f; reader(); $("#rname").textContent = plainFile(f); rt.textContent = "Loading…";
+  const p = byId(part);
+  try {
+    const r = await fetch(folder(p) + f.split("/").map(encodeURIComponent).join("/"), {cache: "no-store"}), text = r.ok ? await r.text() : "This file could not be found.";
+    if (file === f && part === p.id) { rt.textContent = text; rt.scrollTop = 0; }
+  } catch { rt.textContent = "Foundry's page server did not answer."; }
+}
+function openJob(id) { cur = id; if (!rd.open) rd.showModal(); $("#rbody").scrollTop = 0; openPart(id); }
 $("#cols").onclick = e => {
-  const c = e.target.closest(".card,.grp"); if (!c) return;
-  cur = byId(c.dataset.id); if (!cur) return;
-  $("#rtitle").textContent = `${cur.id} · ${cur.title}`;
-  $("#rses").textContent = attach(cur);
-  const files = ["job.json", ...(cur.files || []).filter(x => x !== "job.json")];
-  rf.innerHTML = files.map(f => `<button type="button" data-f="${esc(f)}">${esc(f)}</button>`).join("");
-  rd.showModal(); show(files.includes("spec.md") ? "spec.md" : "job.json");
+  const b = e.target.closest("button");
+  if (b?.dataset.line) { const l = b.dataset.line; openLines.has(l) ? openLines.delete(l) : openLines.add(l); render(); }
+  else if (b?.dataset.job) openJob(b.dataset.job);
 };
-rf.onclick = e => { const b = e.target.closest("button"); if (b && cur) show(b.dataset.f); };
-$("#rclose").onclick = () => rd.close();
+rd.onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const {f, part: p, job} = b.dataset;
+  if (b.id === "rclose") rd.close();
+  else if (b.id === "rback") { file = ""; reader(); }
+  else if (f) show(f);
+  else if (p) openPart(p).then(() => 0), $("#rgrid").querySelector(`[data-part="${CSS.escape(p)}"]`)?.focus();
+  else if (job) openJob(job);
+};
+rd.onclose = () => { file = ""; cur = null; };
 render(); tick(); setInterval(tick, 2000); sessions(); setInterval(sessions, 10000);

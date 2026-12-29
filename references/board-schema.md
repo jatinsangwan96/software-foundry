@@ -38,6 +38,8 @@
   "repo": "my-app",
   "repo_path": "/abs/path/to/the/user's/checkout",
   "remote": "owner/name",
+  "kind": "feature",
+  "name": "Notes search",
   "type": "feature",
   "status": "build",
   "waiting_on": null,
@@ -58,6 +60,7 @@
   "source": null,
   "parent": null,
   "children": [],
+  "links": [],
   "interventions": [],
   "created": "ISO-8601",
   "updated": "ISO-8601"
@@ -71,6 +74,10 @@
 A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post-review` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`, or to `abandoned` or `escalated` [Approve, waiting on you]. Its `pr` in `job.json` is the reviewed PR, with `head` (the reviewed commit) and `author`, and its `board.json` entry has `pr: "#<n>"` as for any job. `run_code` (null for other jobs) says whether anything runs the PR's code. Each `rounds` entry gets the posted review's `id`.
 
 A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
+
+`kind` is what the job is, by how it ends: `feature`, `bug`, `upkeep`, `review`, `design` or `question` (skills/new § 1). With the number it makes the job's **code**, such as `F-7`, which people see and type; the number never changes. `type` only says how it runs: from which branch, or as a review. `name` is the short name people see; `title` is the longer one.
+
+`children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `links` lists related jobs that stand on their own.
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 
@@ -102,6 +109,9 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 - Write through the board script, `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py` (write the expanded path: loop.md). It updates `job.json` first, then rebuilds the job's `board.json` entry from it and the files in the job folder, each written whole under `board.lock`, sets `updated`, and prints the transition line.
   - `board.py new <slug> title="…" repo=… type=… …` creates a job: it takes the next id, makes the job folder, writes `job.json` with every field above at its default, adds the board entry, and prints the folder's path.
   - `board.py set <job folder> status=review waiting_on=null --chip 2 verify=PASS security=running --intervene failed-round "<note>" --note "reviewers, round 2"` changes a job. `--chip N` takes `verify`, `builder` and `id` (a review job's posted review) for the round itself, and a reviewer name for its chip; its group ends at the first other key, so job fields can follow it. Values are read as JSON when they parse (`null`, `2`, `{"number": 381, …}`), otherwise as text; a dotted key sets a nested field (`preview.port=4101`). A status change without `--note` clears the board's note.
+  - `board.py label <job folder> kind=bug name="…"` changes what a job is called or linked to, without marking it as updated.
+  - `board.py find <text>` prints the folder of the job with that code, number or name.
+  - `board.py sync` rebuilds every entry of `board.json` from the job folders; the page server does it when it starts.
   - Its usage text (`board.py --help`) lists every option.
 - Never edit `job.json` or `board.json` by hand or with sed. If the script fails, show its error and stop.
 - Parent and child fields exist from phase 1 so that phase 3 can add to them without a migration. In phase 1 they stay `null` and `[]`.

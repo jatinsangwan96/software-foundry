@@ -13,7 +13,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **research** → dispatch `foundry:foundry-researcher` → `research.md` → **spec**.
 
-**spec** → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. Otherwise go to **plan**.
+**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. A job of kind `design` that asks for a mockup always goes to **design**, whatever `config.design` says: the mockup is the job. If the designer cannot make it, say so and leave the job at **plan**, never done. Otherwise go to **plan**.
 
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
@@ -22,7 +22,8 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 - Run any interactive skill mapped to `spec` or `design` here, in the user's session.
 - AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
 - **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.
-- **Approve**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
+- **Approve, kind `design` or `question`**: nothing is built, so the job ends here. Copy `spec.md` (and `design.md`, if any) to the plans folder as below, set the status to **done**, and offer in one line to start what follows from it: a job from the approved design, or a backlog line for each finding.
+- **Approve, any other kind**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
 
 **build** → `mkdir J/round-N`. Dispatch a fresh builder with the model from loop.md § Agent prompts, Builder model, and record it (`--chip N builder=<model>`). Never resume an earlier round's builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
 
@@ -41,7 +42,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
    - agent: append to `H/lessons/<agent>.md`.
 2. `git -C <wt> log --stat origin/<base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
 3. Open the PR to `base` per decision point 4, with the label from the repo rules if any. Use `--draft` when the user chose a draft. Record `pr`.
-4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `wait: "Draft: /foundry:publish when ready"` and stop.
+4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `waiting_on: you` and `wait: "Draft: /foundry:publish when ready"`, and stop.
 5. Set `waiting_on: other` and `wait: "Review by another developer · #<n>"`.
 
 **pr** (later entries, from `/foundry:status`):

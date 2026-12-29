@@ -51,6 +51,10 @@ To override a stage's model for one repo, use the config's `models` block (`buil
 
 Cost is an estimate at API list prices, the same for every version, so versions compare fairly; it is not what a subscription bills.
 
+## Jobs
+
+A job is a whole piece of work, and its kind says how it ends: **F** feature, **B** bug, **U** upkeep (clean-up, tooling, performance, docs), **R** review, **D** design (an approved mockup or plan, no code) and **Q** question (a written answer, no code). Each has a name and a code, such as `F-7`; commands take either.
+
 ## Commands
 
 | Command | Does |
@@ -59,11 +63,11 @@ Cost is an estimate at API list prices, the same for every version, so versions 
 | `/foundry:new <request>` | Starts a job and drives it to a PR. Flags: `--hotfix`, `--research`, `--tag @a,@b`, `--later` |
 | `/foundry:next [ref \| repo]` | Takes a request from `~/.claude/foundry/backlog.md` and starts it: the next one for this repo, or the one you name by its ref. A `[review]` line starts a review job |
 | `/foundry:status` | Checks every job against GitHub, moves each one forward, and asks about what is waiting on you |
-| `/foundry:rework <id> <instruction>` | Starts a new round with your instruction |
-| `/foundry:publish <id>` | Marks a draft PR ready and sends the review request |
+| `/foundry:rework <job> <instruction>` | Starts a new round with your instruction |
+| `/foundry:publish <job>` | Marks a draft PR ready and sends the review request |
 | `/foundry:release` | Releases the integration branch to production in one PR, then merges, tags, back-merges and deploys |
 | `/foundry:backmerge` | Merges production back into the integration branch |
-| `/foundry:abandon <id>` | Stops a job and runs its retro |
+| `/foundry:abandon <job>` | Stops a job and runs its retro |
 | `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
 | `/foundry:board` | Opens foundry's local pages at `http://127.0.0.1:48484`: the index (every command, what waits on you, the agents and repos), `/board`, `/backlog` (every open request, its source, and a button to start one or several as parallel jobs) and `/metrics` |
 | `/foundry:metrics` | Collects token, cost and context measurements and opens the metrics page beside the board |

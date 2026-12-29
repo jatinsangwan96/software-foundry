@@ -41,6 +41,14 @@ installed at user scope as `foundry@jatinsangwan`.
   the plain one.
 - **Draw only what changed.** A click on a row must not redraw the list.
 
+## Jobs
+
+- **A job is a whole piece of work; a part is one pull request in one repo.** People see its code
+  (F-7, B-8) and its name, never a bare number. The kinds and what each ends with are in
+  `skills/new/SKILL.md` § 1.
+- **Words, not symbols.** What a job or part is doing is said in words, from `js/jobs.js`. Yellow
+  means "your call" and nothing else.
+
 ## The board (`dashboard/board.html`)
 
 - **All stages at once.** Every stage is a column on one screen. Stages are never tabs or
