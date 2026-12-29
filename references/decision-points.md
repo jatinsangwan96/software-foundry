@@ -19,4 +19,6 @@ Foundry carries no repo's rules. At each point below, it first asks what the rep
 | 11 | Plans and lessons | never in the repo | plans go to `~/.claude/foundry/repos/<repo>/plans/`. Codebase lessons become rule edits in a job's PR |
 | 12 | Where a codebase lesson goes | the rule file covering that area; a feature README | a new rule file under `.claude/rules/` named for the area. The user approves the path |
 
+When a job has parts, each part's spec answers these from its own repo, and the whole's `spec.md` answers none.
+
 Each job records in `spec.md` which of these the repo answered and which used a default. That way a wrong default shows up at the plan stop and not in review.

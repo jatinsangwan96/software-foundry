@@ -13,6 +13,9 @@
   sessions.json                  {backlog ref: the Claude session started for it}, written by scripts/serve.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
+  parts.lock                     held by scripts/parts.py while it creates or starts parts
+  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once
+  local/                         the running local set, its logs and links, written only by scripts/local.py; never served
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
@@ -21,7 +24,8 @@
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html
     pr.md                        review job: the reviewed PR's description, commits and partner PRs
-    round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md
+    parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
+    round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted
     decision.md  retro.md
 ```
@@ -61,6 +65,8 @@
   "parent": null,
   "children": [],
   "links": [],
+  "part": null,
+  "needs": [],
   "interventions": [],
   "created": "ISO-8601",
   "updated": "ISO-8601"
@@ -71,13 +77,15 @@
 
 `intake` [Intake] → `research` [Spec] → `spec` [Spec] → `design` [Design] → `plan` [Plan, waiting on you] → `build` [Build] → `verify` [Build] → `review` [Review] → `approve` [Approve] → `escalated` [Approve, waiting on you] → `pr` [Human review] → `merge` [Human review, waiting on you] → `deploy-dev` [On dev, waiting on you] → `on-dev` [On dev] → `live` [Live] → `live-awaiting-backmerge` [Live, waiting on you] → `done` [Done] · `abandoned` [Done]
 
+A job with parts goes `plan` → `parts` [Build] → `whole-check` [Review] → `landing` [Human review] → `done`. A part starts at `queued` [Build] and goes from `approve` to `built` [Approve] before `pr` (parts.md § Statuses).
+
 A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post-review` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`, or to `abandoned` or `escalated` [Approve, waiting on you]. Its `pr` in `job.json` is the reviewed PR, with `head` (the reviewed commit) and `author`, and its `board.json` entry has `pr: "#<n>"` as for any job. `run_code` (null for other jobs) says whether anything runs the PR's code. Each `rounds` entry gets the posted review's `id`.
 
 A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
 
 `kind` is what the job is, by how it ends: `feature`, `bug`, `upkeep`, `review`, `design` or `question` (skills/new § 1). With the number it makes the job's **code**, such as `F-7`, which people see and type; the number never changes. `type` only says how it runs: from which branch, or as a review. `name` is the short name people see; `title` is the longer one.
 
-`children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `links` lists related jobs that stand on their own.
+`children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `repo` is `null` for a job with parts, and until the plan has decided it. A part made from a plan also has `part` (its key), `needs` (`[{"part": "<job id>", "for": "build"|"merge"}]`), `session` (the Claude session started for it), `landed` once it is merged and published or on dev (a hotfix: in production), and `took`, the packages whose published version it was rebuilt on. `links` lists related jobs that stand on their own.
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 
@@ -110,8 +118,8 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
   - `board.py new <slug> title="…" repo=… type=… …` creates a job: it takes the next id, makes the job folder, writes `job.json` with every field above at its default, adds the board entry, and prints the folder's path.
   - `board.py set <job folder> status=review waiting_on=null --chip 2 verify=PASS security=running --intervene failed-round "<note>" --note "reviewers, round 2"` changes a job. `--chip N` takes `verify`, `builder` and `id` (a review job's posted review) for the round itself, and a reviewer name for its chip; its group ends at the first other key, so job fields can follow it. Values are read as JSON when they parse (`null`, `2`, `{"number": 381, …}`), otherwise as text; a dotted key sets a nested field (`preview.port=4101`). A status change without `--note` clears the board's note.
   - `board.py label <job folder> kind=bug name="…"` changes what a job is called or linked to, without marking it as updated.
-  - `board.py find <text>` prints the folder of the job with that code, number or name.
+  - `board.py find <text>` prints the folder of the job with that code, number or name; `F-7 api` is the part of F-7 with that key or repo.
   - `board.py sync` rebuilds every entry of `board.json` from the job folders; the page server does it when it starts.
   - Its usage text (`board.py --help`) lists every option.
 - Never edit `job.json` or `board.json` by hand or with sed. If the script fails, show its error and stop.
-- Parent and child fields exist from phase 1 so that phase 3 can add to them without a migration. In phase 1 they stay `null` and `[]`.
+- Parts are created and started only by `scripts/parts.py`, which writes through the board script.

@@ -1,5 +1,5 @@
 import {$, esc, getJSON} from "/js/common.js";
-import {code, nameOf, doing, wholeJobs} from "/js/jobs.js";
+import {code, nameOf, place as where, doing, wholeJobs} from "/js/jobs.js";
 
 /* The commands and agents come from the plugin's own files (/api/plugin). Only what those files do not
    say is written here: how commands are grouped, and what each option means. A command missing from
@@ -37,12 +37,12 @@ function live([board, backlog, sessions, repos]) {
   const jobs = wholeJobs(board?.jobs || []).filter(j => j.going.length), you = jobs.flatMap(j => j.calls.map(p => ({j, p})));
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
   $("#calls").hidden = !you.length;
-  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(p.repo)}: ${esc(p.wait || doing(p))}</small></div>${copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
+  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
   $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
     .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;
   const known = new Set((repos || []).map(r => r.name)); /* a request may name a repo foundry has never seen */
-  const all = [...(repos || []), ...[...new Set(open.map(d => d.repo))].filter(n => !known.has(n) && /^[\w.-]+$/.test(n)).sort().map(name => ({name, ready: false}))].sort((a, b) => b.ready - a.ready);
+  const all = [...(repos || []), ...[...new Set(open.map(d => d.repo))].filter(n => n && !known.has(n) && /^[\w.-]+$/.test(n)).sort().map(name => ({name, ready: false}))].sort((a, b) => b.ready - a.ready);
   $("#repos").innerHTML = all.map(r => `<div class="ln"><b>${esc(r.name)}</b><small>${r.ready ? `${plural(jobs.filter(j => j.parts.some(p => p.repo === r.name)).length, "open job")}, ${count(open, r.name)} in backlog` : `<span class="warn">Not set up</span>, ${count(open, r.name)} in backlog`}</small></div>`).join("") + (all.every(r => r.ready) && all.length ? "" : `<div class="ln"><p>${all.length ? "To start jobs in one that is not set up, run /foundry:init in it." : "None yet. Run /foundry:init in a repo."}</p></div>`);
 }
 let last = "";

@@ -1,11 +1,12 @@
 # Driving a job
 
-This is how every orchestrator skill moves a job forward. A job of type `review` (someone else's PR) follows `review-jobs.md` instead of § By status. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
+This is how every orchestrator skill moves a job forward. A job of type `review` (someone else's PR) follows `review-jobs.md` instead of § By status, and a job whose work is in several repos, and each of its parts, follows `parts.md` where that differs. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
 
 ## Preflight (once per run)
+A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and run them for each repo once its part is driven.
 1. Read `<repo_path>/.claude/foundry/config.json`. `repo_path` is always the main checkout (config-schema § Where it lives), so the file is the same from every worktree. If it is missing, stop and ask the user to run `/foundry:init`.
 2. **Skills readiness:** for each name in `config.skills`, check that it appears in this session's available-skills list. If one is missing, warn once ("<skill> is gone; <stage> falls back to foundry's own agent") and drop it for this run. Record what was used in `job.json.skills_used`.
-3. **Auth:** `gh auth status`. The active account must be able to push to `remote` (a review job needs only to read it and post reviews: review-jobs.md). If it can't, stop with the exact `gh auth switch -u <account>` to run.
+3. **Auth:** `gh auth status`. The active account, or `config.account` when set (git-safety § Identity), must be able to push to `remote` (a review job needs only to read it and post reviews: review-jobs.md). If it can't, stop with the exact `gh auth switch -u <account>` to run.
 
 ## By status
 
@@ -13,7 +14,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **research** → dispatch `foundry:foundry-researcher` → `research.md` → **spec**.
 
-**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. A job of kind `design` that asks for a mockup always goes to **design**, whatever `config.design` says: the mockup is the job. If the designer cannot make it, say so and leave the job at **plan**, never done. Otherwise go to **plan**.
+**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. A job of kind `design` that asks for a mockup always goes to **design**, whatever `config.design` says: the mockup is the job. If the designer cannot make it, say so and leave the job at **plan**, never done. Otherwise go to **plan**. When it wrote `parts.json`, the job has parts: design runs if any part has `UI changes: yes`, and the plan stop is parts.md § At the plan stop.
 
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
@@ -31,7 +32,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **review** → ensure the preview (preview.md § Ensure). Choose the reviewers (loop.md § selection) and dispatch them all in one message. Wait for every one, then stop the preview (preview.md § Stop). Update `rounds` chips as each lands. Any CHANGES: log `failed-round`, then apply the same round cap as verify. All PASS: go to **approve**.
 
-**approve** → dispatch `foundry:foundry-approver`. APPROVE: go to **pr**. ESCALATE: go to **escalated**.
+**approve** → dispatch `foundry:foundry-approver`. APPROVE: go to **pr** (a part with no pull request yet: **built**, parts.md § Statuses). ESCALATE: go to **escalated**.
 
 **escalated** (a stop) → show the decision's question. AskUserQuestion: **Rework with my instruction** (write `round-N+1/rework.md`, log `overrule` or `rework`, reset `rework_rounds`, record the round's builder as Opus with `--chip N+1 builder=opus`, then **build**) / **Open as draft PR anyway** (log `overrule`, then **pr** as a draft) / **Abandon**.
 
@@ -46,11 +47,13 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 5. Set `waiting_on: other` and `wait: "Review by another developer · #<n>"`.
 
 **pr** (later entries, from `/foundry:status`):
-- Pull new review comments and CHANGES_REQUESTED reviews since the last pull: `gh pr view <n> --json reviews,comments` and `gh api repos/{o}/{r}/pulls/<n>/comments`. If any exist, write `round-N+1/human-review.md` (each comment with its file:line and author), log `human-review`, reset `rework_rounds`, and go to **build**. After that round passes the approver, push it (no new PR) and reply in the review thread.
-- If an approval is newer than the last commit and the required checks are green (`gh pr checks <n>`), go to **merge**.
+- Pull new review comments and CHANGES_REQUESTED reviews since the last pull: `gh pr view <n> --json reviews,comments` and `gh api repos/{o}/{r}/pulls/<n>/comments`. If any exist, write `round-N+1/human-review.md` (each comment with its file:line and author), log `human-review`, reset `rework_rounds`, and go to **build** (a part: parts.md § Sending a part back). After that round passes the approver, push it (no new PR) and reply in the review thread.
+- If an approval is newer than the last commit and the required checks are green (`gh pr checks <n>`), go to **merge**. A part also needs `parts.py state` to say it can merge.
 - If CI failed: treat the failure log as a verify FAIL. Write `round-N+1/verify.md` with the failing job's output and go to **build**.
 
-**merge** (a stop) → `waiting_on: you`. Re-check approval freshness and CI right now. AskUserQuestion with the choices **Merge** / **Not yet**. On **Merge**, merge (git-safety § merging) and go to **deploy-dev** for a feature or **deploy-prod** for a hotfix. On **Not yet**, log `stop-no` and leave it.
+**merge** (a stop) → `waiting_on: you`. Re-check approval freshness and CI right now. AskUserQuestion with the choices **Merge** / **Not yet**. On **Merge**, merge (git-safety § merging) and go to **deploy-dev** for a feature or **deploy-prod** for a hotfix. On **Not yet**, log `stop-no` and leave it. A part that is not a hotfix merges and goes on dev with one question (parts.md § Landing).
+
+**queued / built / parts / whole-check / landing** → parts.md § Statuses.
 
 **deploy-dev / deploy-prod** (a stop) → if config has no deploy entry for the target, say "no deploy configured" and go straight to the next status. Otherwise AskUserQuestion with **Deploy** / **Not now**. On **Deploy**: run `gh workflow run <file> --ref <base>`, then follow it with `gh run watch` and report the result. A feature goes to **on-dev**. A hotfix gets tagged (`gh release create v<version> --target <base>` if the rules say to tag) and goes to **live-awaiting-backmerge**.
 

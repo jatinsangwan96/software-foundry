@@ -2,7 +2,7 @@
    A job is a whole feature, fix or other piece of work; a part is one pull request in one repo.
    A part is a job.json of its own: the job itself, then the jobs it lists as children. */
 export const KIND = {feature: ["F", "Feature"], bug: ["B", "Bug"], upkeep: ["U", "Upkeep"], review: ["R", "Review"], design: ["D", "Design"], question: ["Q", "Question"]};
-export const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["build","verify"]],["Review",["review"]],["Approve",["approve","escalated","post-review"]],["Human review",["pr","merge","posted"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
+export const STAGES = [["Intake",["intake"]],["Spec",["research","spec"]],["Design",["design"]],["Plan",["plan"]],["Build",["queued","build","verify","parts"]],["Review",["review","whole-check"]],["Approve",["approve","built","escalated","post-review"]],["Human review",["pr","merge","posted","landing"]],["On dev",["deploy-dev","on-dev"]],["Live",["deploy-prod","live","live-awaiting-backmerge"]],["Done",["done","abandoned"]]];
 const DONE = STAGES.length - 1;
 export const REVIEWERS = ["security", "code", "usability", "design", "compatibility", "data"]; /* chips 1 to 6 of a round; chip 0 is the checks */
 export const REVIEW_FILE = ["security", "code", "ux", "ui", "compat", "data"];
@@ -12,6 +12,8 @@ export const kindOf = j => KIND[j.kind] ? j.kind : {hotfix: "bug", review: "revi
 export const code = j => `${KIND[kindOf(j)][0]}-${/^\d+$/.test(j.id) ? +j.id : j.id}`;
 export const nameOf = j => j.name || j.title || j.slug || "";
 export const stageOf = j => { const i = STAGES.findIndex(s => s[1].includes(j.status)); return i < 0 ? 0 : i; };
+/* a job whose work is in several repos has none of its own */
+export const place = j => j.repo || "Whole job";
 export const over = j => stageOf(j) === DONE;
 export const blank = p => p.status === "abandoned" ? "Not done" : over(p) ? "Not needed" : "Not yet"; /* for a step with nothing to say */
 export const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
@@ -28,10 +30,12 @@ export function wholeJobs(all) {
   const group = new Map();
   for (const j of all) { const r = root(j.id); group.set(r, [...(group.get(r) || []), j]); }
   return all.filter(j => root(j.id) === j.id).map(j => {
-    const place = p => { const i = arr(j.children).indexOf(p.id); return p === j ? -1 : i < 0 ? 1e6 : i; };
-    const parts = group.get(j.id).sort((a, b) => place(a) - place(b)), going = parts.filter(p => !over(p));
-    return {...j, parts, going, stage: going.length ? Math.min(...going.map(stageOf)) : DONE,
-      calls: going.filter(p => p.waiting_on === "you"), other: going.length > 0 && going.every(p => p.waiting_on === "other"),
+    const order = p => { const i = arr(j.children).indexOf(p.id); return p === j ? -1 : i < 0 ? 1e6 : i; };
+    const parts = group.get(j.id).sort((a, b) => order(a) - order(b)), going = parts.filter(p => !over(p));
+    /* while its parts are at work, a job without a repo stands where they do */
+    const at = going.filter(p => p !== j || !["parts", "landing"].includes(j.status));
+    return {...j, parts, going, stage: (at.length ? at : going).length ? Math.min(...(at.length ? at : going).map(stageOf)) : DONE,
+      calls: going.filter(p => p.waiting_on === "you"), other: at.length > 0 && at.every(p => p.waiting_on === "other"),
       updated: parts.map(p => p.updated || "").sort().at(-1)};
   });
 }
@@ -49,6 +53,11 @@ export function doing(p) {
     case "spec": return review ? "Reading the change" : "Writing the plan";
     case "design": return "Drawing the mockup";
     case "plan": return "Plan ready for you";
+    case "queued": return p.wait || "Waiting to start";
+    case "built": return "Built" + (p.wait ? ". " + p.wait : ", waiting for the other parts");
+    case "parts": return "Its parts are being built";
+    case "whole-check": return "Trying all parts together";
+    case "landing": return "Merging its parts in order";
     case "build": return n > 1 ? "Fixing what was found" + t : "Building";
     case "verify": return "Running the checks" + t;
     case "review": return "Being reviewed" + t;
@@ -87,7 +96,7 @@ export function steps(p) {
     const cur = over(p) ? 9 : {verify: 0, review: 1, approve: 1, "post-review": 2, posted: 3}[now(p)] ?? -1;
     return [["Checks", check], ["Review", rev], ["Your yes", cur > 2 ? "Done" : ""], ["Author", over(p) && !end ? "Finished" : ""]].map(([n, w], i) => ({n, w: w || (i === cur ? doing(p) : ""), cur: i === cur}));
   }
-  const cur = over(p) ? 9 : {build: 0, verify: 1, review: 2, approve: 2, escalated: 2, pr: 3, merge: 4}[now(p)] ?? (at > 7 ? 9 : -1), n = tries(p);
+  const cur = over(p) ? 9 : {build: 0, verify: 1, review: 2, approve: 2, escalated: 2, built: 3, pr: 3, merge: 4, parts: 0, "whole-check": 1, landing: 4}[now(p)] ?? (at > 7 ? 9 : -1), n = tries(p);
   const row = [["Build", cur > 0 && r.length ? "Done" + (n > 1 ? `, ${nth(n)} try` : "") : ""], ["Check", check], ["Review", rev], ["Teammate", cur > 3 && p.pr && !end ? "Done" : ""], ["Merge", cur > 4 && p.pr && !end ? "Merged" : ""]];
   /* a step before the current one did happen, even when an old job kept no result of it */
   return row.map(([name, w], i) => ({n: name, w: i === cur && (i === 0 || i > 2 || !w) ? doing(p) : w || (i < cur && p.pr && !end ? "Not recorded" : ""), cur: i === cur}));

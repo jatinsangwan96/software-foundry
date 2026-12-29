@@ -6,7 +6,8 @@ waits for it, gives its URL to the agents and stops it. Agents never start or st
 the reviewers who run in parallel share one preview instead of racing for its port.
 
 `H`, `J` and `<wt>` are as in `drive.md`, and `<job>` is the job's `<id>-<slug>`. Write every path
-in a command in full, with `~` expanded. `config.preview` is described in `config-schema.md`. With
+in a command in full, with `~` expanded. `config.preview` is described in `config-schema.md`. A part
+that is built against another uses the local set instead (parts.md § The local set). With
 no `config.preview`, every round has no preview (reason: `no preview configured`).
 
 ## Port

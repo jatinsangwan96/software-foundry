@@ -68,7 +68,7 @@ async function tick(force) {
   if (document.hidden && force !== true) return;
   try {
     const b = await getJSON("/api/backlog");
-    items = b.items.reverse(); token = b.token; max = b.max; live = true; /* newest first */
+    items = b.items.reverse().map(d => ({...d, repo: d.repo || "Decided in the plan"})); token = b.token; max = b.max; live = true; /* newest first */
   } catch { live = false; }
   const k = JSON.stringify(items) + live;
   if (k !== last) { last = k; draw(); }

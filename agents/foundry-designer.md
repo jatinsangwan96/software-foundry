@@ -7,7 +7,7 @@ disallowedTools: Edit, NotebookEdit
 color: pink
 ---
 
-You are foundry's designer. You run only when `spec.md` says `UI changes: yes`.
+You are foundry's designer. You run only when `spec.md` says `UI changes: yes`. For a job with parts (`parts.json` in the job folder), draw the whole once: every part's screens, following each part's own repo and DESIGN.md, and label each screen with its part.
 
 ## Inputs
 - `spec.md`, `research.md` if present.

@@ -7,10 +7,11 @@ The queue every request passes through. The file is `~/.claude/foundry/backlog.m
 - [ ] (my-app) Search inside notes
 - [ ] (my-app) [hotfix] File export retries forever on 403 {ref:b3f9a01c}
 - [~] (my-app) [review] https://github.com/acme/my-app/pull/214 {ref:b77d2e40}
+- [ ] (any) Let people share a saved search {ref:b44c1d02}
 - [x] (my-app) Account menu badge {b1c2d3e4} → 008
 ```
 
-- One request per line: the repo in parentheses, the markers, the request in plain words, its ref in braces.
+- One request per line: the repo in parentheses (`any`, or none at all, when the plan should decide which repos it needs), the markers, the request in plain words, its ref in braces.
 - `[ ]` is open, `[~]` is taken with no job yet, `[x]` has a job, named after the arrow, or was closed with a reason.
 - Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. `[auto]` says the request may start with nobody at the keyboard. Nothing starts such lines by itself yet; `/foundry:next` treats them like any other.
 - The user may add or edit lines by hand, with no ref. Headings and notes between the lines are theirs.
@@ -21,7 +22,7 @@ Foundry changes the file only through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/bac
 
 | Operation | Command |
 |---|---|
-| **add** a request | `backlog.py add <repo> - [--type hotfix\|review] [--auto] [--ref <ref>]`, with the words on standard input through a quoted heredoc (`<<'REQUEST'`), so the shell never reads them |
+| **add** a request | `backlog.py add <repo\|any> - [--type hotfix\|review] [--auto] [--ref <ref>]`, with the words on standard input through a quoted heredoc (`<<'REQUEST'`), so the shell never reads them |
 | **list** the open ones with their refs, and the taken ones with no job linked | `backlog.py list [<repo>] [--auto] [--json]` |
 | **take** one, so no other session starts it | `backlog.py take [--ref <ref> \| --repo <repo>]`: that request, or the first open one of the repo, or the first of all. Prints it as JSON; exit code 3 means no such ref, or none open |
 | **link** it to its job | `backlog.py link <ref> <id>` |

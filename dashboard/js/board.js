@@ -1,5 +1,5 @@
 import {$, esc, getJSON, saved, save, choice} from "/js/common.js";
-import {KIND, STAGES, REVIEWERS, REVIEW_FILE, kindOf, code, nameOf, over, blank, nth, wholeJobs, doing, result, steps} from "/js/jobs.js";
+import {KIND, STAGES, REVIEWERS, REVIEW_FILE, kindOf, code, nameOf, place, over, blank, nth, wholeJobs, doing, result, steps} from "/js/jobs.js";
 
 /* No sample data: the board shows only what board.json says. */
 const pad2 = n => String(n).padStart(2, "0");
@@ -10,17 +10,17 @@ function age(j) {
   const m = Math.max(0, Math.round((Date.parse(B.updated) - Date.parse(j.updated)) / 60000));
   return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
 }
-const hue = r => `style="--h:var(--r${[...new Set(B.jobs.map(j => j.repo))].sort().indexOf(r) % 4})"`;
+const hue = r => !r ? `style="--h:#454d54"` : `style="--h:var(--r${[...new Set(B.jobs.map(j => j.repo))].filter(Boolean).sort().indexOf(r) % 4})"`;
 const stepList = p => `<ol class="steps">${steps(p).map(s => `<li class="${s.cur ? "cur" : s.w ? "" : "no"}"><b>${s.n}</b><span>${esc(s.w || blank(p))}</span></li>`).join("")}</ol>`;
 /* one line per part: its repo, what it is doing, and its steps when pressed */
 function line(p, j) {
   const o = openLines.has(p.id), what = j.parts.length > 1 && p !== j.parts[0] ? nameOf(p) : "";
-  return `<div class="ln${over(p) ? " fin" : ""}" ${hue(p.repo)}><button type="button" data-line="${esc(p.id)}" aria-expanded="${o}"><i></i><b>${esc(p.repo)}</b><u></u>${what ? `<em>${esc(what)}</em>` : ""}<span>${esc(doing(p))}</span></button>${o ? stepList(p) : ""}</div>`;
+  return `<div class="ln${over(p) ? " fin" : ""}" ${hue(p.repo)}><button type="button" data-line="${esc(p.id)}" aria-expanded="${o}"><i></i><b>${esc(place(p))}</b><u></u>${what ? `<em>${esc(what)}</em>` : ""}<span>${esc(doing(p))}</span></button>${o ? stepList(p) : ""}</div>`;
 }
 function card(j) {
-  const n = j.parts.length, fin = j.parts.filter(over).length, y = j.calls.length, one = j.parts[0];
-  const ask = p => `<p class="m">${esc((n > 1 ? p.repo + ": " : "") + (p.wait || doing(p)))}</p>${attach(p) ? `<code class="att">${esc(attach(p))}</code>` : ""}`;
-  const say = n > 1 ? (j.going.length ? `${fin} of ${n} parts finished` : `All ${n} parts finished`) : !over(one) && !one.waiting_on && one.wait || "";
+  const real = j.repo ? j.parts : j.parts.filter(p => p.id !== j.id), n = j.parts.length, fin = real.filter(over).length, y = j.calls.length, one = j.parts[0];
+  const ask = p => `<p class="m">${esc((n > 1 ? place(p) + ": " : "") + (p.wait || doing(p)))}</p>${attach(p) ? `<code class="att">${esc(attach(p))}</code>` : ""}`;
+  const say = n > 1 ? (j.going.length ? `${fin} of ${real.length} parts finished` : `All ${real.length} parts finished`) : !over(one) && !one.waiting_on && one.wait || "";
   return `<article class="card kind-${kindOf(j)}${y ? " k-you" : ""}${j.calls.some(p => p.status === "escalated") ? " s-escalated" : ""} s-${esc(j.status)}">
     <div class="no2"><span class="bx">${esc(code(j))}</span><span class="kd">${KIND[kindOf(j)][1]}${j.type === "hotfix" ? ", urgent" : ""}</span><span class="ag" title="Since the last change">${age(j)}</span></div>
     <div class="pl">${y ? `<div class="call">${y > 1 ? `Your call, ${y} times` : "Your call"}</div>` : ""}<h3><button type="button" class="t" data-job="${esc(j.id)}">${esc(nameOf(j))}</button></h3>
@@ -32,7 +32,7 @@ const sortJobs = js => js.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updat
 
 function render() {
   W = wholeJobs(B.jobs);
-  const open = W.filter(j => j.going.length), repos = [...new Set(B.jobs.map(j => j.repo))].sort();
+  const open = W.filter(j => j.going.length), repos = [...new Set(B.jobs.map(j => j.repo))].filter(Boolean).sort();
   const has = (j, r) => j.parts.some(p => p.repo === r);
   if (repo !== "all" && !repos.includes(repo)) repo = "all";
   $("#cOpen").textContent = open.length;
@@ -129,7 +129,7 @@ function history(p) {
   }).reverse().join("");
   const WHY = {"plan-change": "You changed the plan", rework: "You asked for changes", overrule: "You overruled a finding", "human-review": "A teammate asked for changes", "failed-round": "A try did not pass", "stop-no": "You said not yet", "post-change": "You changed the review", escalate: "It needed your decision"};
   const why = (rec.id === p.id && rec.interventions || []).map(i => `<li><b>${esc(WHY[i.kind] || String(i.kind).replace(/-/g, " "))}.</b> ${esc(i.note)}</li>`).join("");
-  return (out || `<p class="dimmed">Nothing has been built in this part${over(p) ? "." : " yet."}</p>`) + (why ? `<section class="try"><h4>Where it stopped or changed</h4><ul>${why}</ul></section>` : "");
+  return (out || `<p class="dimmed">${p.repo ? "Nothing has been built in this part" : "Its parts have not been tried together"}${over(p) ? "." : " yet."}</p>`) + (why ? `<section class="try"><h4>Where it stopped or changed</h4><ul>${why}</ul></section>` : "");
 }
 function reader() {
   const j = W.find(x => x.id === cur), p = j?.parts.find(x => x.id === part) || j?.parts[0];
@@ -139,11 +139,11 @@ function reader() {
   $("#rcode").textContent = `${code(j)}, ${KIND[kindOf(j)][1].toLowerCase()}`;
   $("#rses").textContent = attach(p);
   const heads = steps(p).map(s => s.n), url = rec.id === p.id && /^https:\/\//.test(rec.pr?.url || "") ? rec.pr.url : "";
-  $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(x.repo)}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
+  $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(place(x))}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
   $("#rgrid").style.setProperty("--n", heads.length);
   const f = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
   const other = [...(Array.isArray(j.links) ? j.links : []), ...W.filter(x => (Array.isArray(x.links) ? x.links : []).includes(j.id)).map(x => x.id)].filter((x, i, a) => a.indexOf(x) === i).map(byId).filter(Boolean);
-  $("#rfacts").innerHTML = `<h3>${esc(nameOf(p))}</h3><dl>${f("Now", esc(doing(p)))}${f(p.waiting_on ? "Waiting for" : "Note", over(p) ? "" : esc(p.wait))}${f("Repo", esc(p.repo))}${f("Pull request", p.pr ? url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(p.pr)}</a>` : esc(p.pr) : "")}${f("Version", esc(p.version))}${f("Branch", rec.id === p.id && rec.branch ? `<code>${esc(rec.branch)}</code>` : "")}${f("Linked jobs", other.map(x => `<button type="button" class="lk" data-job="${esc(x.parent || x.id)}">${esc(code(x))} ${esc(nameOf(x))}</button>`).join(""))}</dl>
+  $("#rfacts").innerHTML = `<h3>${esc(nameOf(p))}</h3><dl>${f("Now", esc(doing(p)))}${f(p.waiting_on ? "Waiting for" : "Note", over(p) ? "" : esc(p.wait))}${f("Repo", esc(p.repo || (j.parts.length > 1 ? "Each part has its own" : "Decided in the plan")))}${f("Pull request", p.pr ? url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(p.pr)}</a>` : esc(p.pr) : "")}${f("Version", esc(p.version))}${f("Branch", rec.id === p.id && rec.branch ? `<code>${esc(rec.branch)}</code>` : "")}${f("Linked jobs", other.map(x => `<button type="button" class="lk" data-job="${esc(x.parent || x.id)}">${esc(code(x))} ${esc(nameOf(x))}</button>`).join(""))}</dl>
     <h4>Files</h4><div id="rfiles">${["job.json", ...(p.files || []).filter(x => x !== "job.json" && /\.(md|json|html)$/.test(x))].map(x => `<button type="button" class="lk" data-f="${esc(x)}" title="${esc(x)}"${x === file ? ' aria-current="true"' : ""}>${esc(plainFile(x))}</button>`).join("")}</div>`;
   $("#rlog").hidden = !!file; $("#rfile").hidden = !file;
   if (!file) $("#rlog").innerHTML = history(p);

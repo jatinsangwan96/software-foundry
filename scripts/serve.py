@@ -12,8 +12,8 @@ The port is 48484 unless given. The pages, with their css/ and js/, come from th
 folder: / is the index, then /board, /backlog and /metrics. From foundry's
 home folder only board.json, metrics.json and the files under jobs/ are served.
 
-Starting a job runs `claude --bg "/foundry:next <ref>"` in the repo's main checkout. A request to do
-so carries refs and nothing else, and is taken only from foundry's own page: the Host and Origin
+Starting a job runs `claude --bg "/foundry:next <ref>"` in the repo's main checkout, or in foundry's
+home folder when the request names no repo. A request to do so carries refs and nothing else, and is taken only from foundry's own page: the Host and Origin
 must be this server's, and the token must be the one this run gave the page. Another website open
 in the browser can therefore not start a job, nor read the board.
 
@@ -28,7 +28,6 @@ import mimetypes
 import os
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -46,16 +45,14 @@ sys.dont_write_bytecode = True  # leave no __pycache__ in the plugin
 import backlog  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
+import sessions as claude_sessions  # noqa: E402
+from sessions import clean_env, launch as launch_session, running  # noqa: E402
 
 PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
 MAX_START = 20                     # jobs one click may start
 KEEP = 24 * 3600                   # seconds a started request stays on the page
-BLIND = 600                        # seconds a session counts as running while its state cannot be read
-SETTLE = 30                        # seconds a new session gets before it counts as gone
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
-# What a Claude session leaves in the environment of the commands it runs. A job is not its child.
-SESSION_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(CHILD|ENTRYPOINT|EXECPATH|MESSAGING|SESSION|STARTER)\w*)$")
 
 
 def version():
@@ -134,41 +131,18 @@ class Sessions:
                 json.dump({r: s for r, s in self.data.items() if s["session"] or s["error"]}, f, indent=2)
             os.replace(tmp, self.path)
 
-    def live(self):
+    def live(self, ask=False):
         """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
         with self.lock:
-            if not self.data:
+            if not self.data and not ask:
                 return {}
             known, at = self.seen
             if time.time() - at < 5:
                 return known
-        try:
-            out = subprocess.run([claude(), "agents", "--json", "--all"], capture_output=True, text=True,
-                                 timeout=15, stdin=subprocess.DEVNULL, env=clean_env())
-            known = {a["id"]: a for a in json.loads(out.stdout) if isinstance(a, dict) and a.get("id")}
-        except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
-            known = None
+        known = claude_sessions.live()
         with self.lock:
             self.seen = (known, time.time())
         return known
-
-
-def running(s, live):
-    age = time.time() - s["at"]
-    if age < SETTLE:
-        return True
-    if live is None:
-        return age < BLIND
-    a = live.get(s["session"])
-    return bool(a) and a.get("state") not in ("done", "failed", "stopped")
-
-
-def clean_env():
-    return {k: v for k, v in os.environ.items() if not SESSION_ENV.match(k)}
-
-
-def claude():
-    return shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
 
 
 # ---- what the backlog page shows ----
@@ -220,10 +194,12 @@ def view(sessions):
 
 def attach(sessions):
     """{job id: session id}, for the jobs whose session can still be opened."""
-    live = sessions.live() or {}
     by_ref = jobs()
-    return {by_ref[r]["id"]: s["session"] for r, s in sessions.get().items()
-            if r in by_ref and s.get("session") in live}
+    of = {by_ref[r]["id"]: s["session"] for r, s in sessions.get().items() if r in by_ref}
+    of.update({j["id"]: j["session"]["session"] for _, j in board.every_job(backlog.home())
+               if isinstance(j.get("session"), dict) and j["session"].get("session")})  # started by parts.py
+    live = sessions.live(bool(of)) or {}
+    return {i: s for i, s in of.items() if s in live}
 
 
 # ---- starting ----
@@ -259,23 +235,19 @@ def start(refs, sessions):
 
 
 def launch(ref, item, known):
+    m = re.search(r"github\.com/[\w.-]+/([\w.-]+)/pull/\d+", item["text"]) if item["type"] == "review" else None
+    if not item["repo"] and item["type"] == "review":  # it runs in the pull request's own repo
+        if not m:
+            return "It names no repo. Give the pull request's full address.", None
+        item = dict(item, repo=m.group(1))
+    if not item["repo"]:  # the plan decides where it belongs
+        return launch_session("/foundry:next " + ref, backlog.home())
     path = known.get(item["repo"])
     if not path:
         return "Foundry does not know this repo. Run /foundry:init in it.", None
     if not repos.ready(path):
         return "This repo is not set up. Run /foundry:init in it.", None
-    try:
-        p = subprocess.run([claude(), "--bg", "/foundry:next " + ref], cwd=path, env=clean_env(),
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
-    except FileNotFoundError:
-        return "The claude command was not found.", None
-    except subprocess.TimeoutExpired:
-        return "Claude did not answer in 60 seconds. It may still start.", None
-    m = re.search(r"backgrounded\W+([0-9a-z]{6,})", p.stdout)
-    if p.returncode or not m:
-        said = (p.stderr or p.stdout).strip().splitlines()
-        return "Claude did not start it: " + (said[-1][:200] if said else "no message"), None
-    return None, m.group(1)
+    return launch_session("/foundry:next " + ref, path)
 
 
 # ---- http ----

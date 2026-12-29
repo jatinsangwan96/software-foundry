@@ -25,9 +25,12 @@ These are not negotiable. Each line comes from a real failure.
 - When a job ends, stop its preview and release its port (`preview.md` § Stop), then remove its worktree: `git -C <repo_path> worktree remove <wt>`. Delete the local branch only if it is merged.
 - A review job (review-jobs.md) is the one exception to the two rules above: its worktree is detached at the PR's head commit (`worktree add --detach <wt> <head>`), it creates no branch, and it is removed with `worktree remove --force`, since nothing of foundry's lives in it and the gate's or the install's leftovers would block a plain remove.
 
+- A package linked from another part's worktree (parts.md § The local set) is never committed: before every push of a part, `local.py unlink` and `local.py clean`.
+
 ## Tool versions
 - The verifier records `node -v`, the package manager version, `python --version` and whatever the gate uses, and compares them with the versions CI pins (`.nvmrc`, `engines`, the workflow's `node-version`). A mismatch is reported as a warning. (A test passed on Node 22.22 and failed on CI's 22.23.)
 
 ## Identity
 - Before the first commit in a worktree, confirm that `git config user.email` resolves (it inherits from the repo). Foundry never sets identity itself.
+- When the repo's config names an `account`, use it for that repo's commands only, and never switch the machine's active account: `export GH_TOKEN="$(gh auth token -u <account>)"` in the same command as each `gh` call, and push with `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push …` in that same command. Never print the token.
 - Before any `gh` write, check `gh auth status` and confirm that the active account can push to `remote`. If it can't, stop and tell the user which account to switch to.

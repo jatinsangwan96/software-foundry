@@ -7,10 +7,11 @@ disable-model-invocation: true
 
 # /foundry:status
 
-Read ${CLAUDE_PLUGIN_ROOT}/references/drive.md, ${CLAUDE_PLUGIN_ROOT}/references/review-jobs.md (for review jobs), ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
+Read ${CLAUDE_PLUGIN_ROOT}/references/drive.md, ${CLAUDE_PLUGIN_ROOT}/references/review-jobs.md (for review jobs), ${CLAUDE_PLUGIN_ROOT}/references/parts.md (for a job with parts, or a part), ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
 
-1. Load `~/.claude/foundry/board.json`. Take every job not `done` or `abandoned`, or only the one $ARGUMENTS names: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py find <what the user gave>` (a code such as F-29, a number, or words of its name). If it lists several, ask which.
+1. Load `~/.claude/foundry/board.json`. Take every job not `done` or `abandoned`, or only the one $ARGUMENTS names: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py find <what the user gave>` (a code such as F-29, a number, words of its name, or `F-29 api` for one part). If it lists several, ask which.
 2. For each job, read its `job.json` and run drive.md from its current status. Jobs in `pr` poll GitHub. Review jobs follow review-jobs.md, and those in `posted` poll their PR (§ posted). Jobs in `on-dev` check whether a release has merged them (main contains the merge commit: `gh api repos/{o}/{r}/compare/<main>...<sha> --jq .status` is `behind` or `identical`), and if so move to `live`.
 3. Jobs from another repo: use that job's `repo_path` and its config, never the current directory's.
+   A job with parts is driven as one: run parts.md § Statuses for the job, and leave to its parts' own sessions what they are doing. When $ARGUMENTS names a part, drive that part only.
 4. Collect the stops (waiting on you), then handle them one at a time with AskUserQuestion.
 5. Finish with a table: code and name · repo · status · waiting on · what moves it. Add one line with the interventions trend, which is the count per job for the last five finished jobs.
