@@ -56,7 +56,7 @@ Job folder: <FOUNDRY_HOME>/jobs/<id>-<slug>
 Round: <N>                      (build-lane agents only)
 Worktree: <FOUNDRY_HOME>/worktrees/<id>-<slug>   (run every command and skill from here: cd there first)
 Base: <base branch>
-Preview: <url, or "none: <reason>">  (verifier, ux and ui only; preview.md)
+Preview: <url, or "none: <reason>">  (verifier, ux and ui only; preview.md, or parts.md § The local set)
 Skills for this stage, in order: <config.skills[stage] that passed the readiness check, or "none">
 Lessons: <FOUNDRY_HOME>/lessons/<agent>.md (read if it exists)
 Write only: <the one output path>
@@ -89,6 +89,7 @@ The user sees the complexity at the plan stop and can change it there.
 - A review or verify file's first line is exactly `VERDICT: PASS` or `VERDICT: CHANGES` (verify uses `PASS` or `FAIL`, and `GATE PASS` after its first step when a preview is configured: drive.md § verify).
 - The first line of `decision.md` is `APPROVE` or `ESCALATE`, or, in a review job, `COMMENT`, `REQUEST CHANGES` or `APPROVE` (review-jobs.md).
 - `spec.md` has a header block with `Type:`, `Version:`, `Complexity: normal|high` (not in a review job), `UI changes: yes|no`, `Repos:` and `Unknowns:`. A spec without `Complexity:` counts as `normal`.
+- `parts.json` and `parts/<key>.md`, when the spec-writer wrote them, are checked by `parts.py check` (parts.md § At the plan stop).
 - If an agent's file is missing or malformed, re-dispatch it once. If it fails again, set the job to `escalated` and tell the user.
 
 ## Keeping the orchestrator small
@@ -97,6 +98,7 @@ The orchestrator's context is re-read on every turn, so it is the costliest plac
 - **Write state with the board script**, one command per transition (board-schema.md § Writing rules), never by reading and rewriting the JSON files yourself.
 - **Read an agent's output by its first line** (`head -1 <file>`) when the verdict is all a transition needs: verify, the reviews, the approver. Read only the part a transition checks elsewhere: the spec's header block (`sed -n '1,/^## /p' spec.md`) for `Unknowns:`, `UI changes:` and `Complexity:`, and `grep -q '^## Blocked' round-N/build.md` after a build. Open a whole file only when you show it to the user or act on its content: the plan stop, an escalation, the post-review stop, the retro's lessons.
 - **Never drive a browser or run the app yourself.** The verifier and the ux and ui reviewers check the running app; you only start and stop the preview (preview.md).
+- **A part has its own session**, inside its repo, started by `parts.py` (parts.md § Sending a part back).
 - **One job per session.** Every job's state is in its folder, so nothing is lost between sessions. At each stop or wait, after the job's state, print once per session: `Tip: run /clear (or open a new session) before the next job; /foundry:status <id> picks this one up.` A `/foundry:review` of several PRs is one run and stays in one session.
 
 ## Interventions (counted on the board)

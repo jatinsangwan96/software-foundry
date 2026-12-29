@@ -7,7 +7,8 @@
   board.py label <job-dir> [kind=...] [name=...] [parent=...] [children=...] [links=...]
                                                say what a job is, without marking it as updated
   board.py find <text>                         print a job's folder, from its code (F-29), its number
-                                               or words of its name; exit code 3 lists what matched
+                                               or words of its name; "F-29 api" is the part of F-29 with
+                                               that key or repo. Exit code 3 lists what matched
   board.py sync                                rebuild every board.json entry from its job.json
 
 A job's code is its kind's letter and its number: F feature, B bug, U upkeep, R review, D design,
@@ -288,7 +289,7 @@ def entry(job, job_dir, note):
         "interventions": len(job.get("interventions") or []),
         "rounds": chips(all_rounds(job, job_dir)),
         "files": files(job_dir),
-        "parent": job.get("parent"), "children": job.get("children") or [],
+        "parent": job.get("parent"), "children": job.get("children") or [], "part": job.get("part"),
         "updated": job.get("updated"),
     }
 
@@ -355,7 +356,7 @@ def cmd_new(args):
             "base": None, "branch": None, "version": None, "worktree": None, "run_code": None,
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
-            "research": False, "source": None, "parent": None, "children": [], "links": [], "interventions": [],
+            "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "interventions": [],
             "created": t, "updated": t,
         }
         for k, v in sets:
@@ -489,6 +490,12 @@ def cmd_sync(args):
     print("%d jobs" % sync())
 
 
+def part_of(text, jobs):
+    m = re.match(r"^(?:[a-z]-?)?0*(\d+)[ /]+([\w.-]+)$", text)
+    kids = [x for x in jobs if m and x[1].get("parent") == "%03d" % int(m.group(1))]
+    return [x for x in kids if x[1].get("part") == m.group(2)] or [x for x in kids if str(x[1].get("repo")).lower() == m.group(2)]
+
+
 def cmd_find(args):
     text = " ".join(args).strip().lower()
     if not text:
@@ -498,6 +505,8 @@ def cmd_find(args):
     if m:
         # The number alone decides: a letter from before a job's kind was changed still finds it.
         hits = [x for x in jobs if str(x[1].get("id")).isdigit() and int(x[1]["id"]) == int(m.group(2))]
+    elif part_of(text, jobs):
+        hits = part_of(text, jobs)
     else:
         exact = [x for x in jobs if text in (name(x[1]).lower(), str(x[1].get("slug")))]
         words = re.findall(r"[a-z0-9]+", text)

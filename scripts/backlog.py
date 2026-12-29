@@ -20,8 +20,9 @@
 A <text> of "-" is read from standard input: use it for words someone else wrote, so they never
 reach a shell command line.
 
-A line is `- [ ] (<repo>) [hotfix|review] [auto] <text> {ref:<ref>}`. A line written by hand
-needs no ref: list shows one worked out from its text, and take writes it into the line.
+A line is `- [ ] (<repo>) [hotfix|review] [auto] <text> {ref:<ref>}`. "any" as the repo, or no
+parentheses at all, means the plan decides which repos it needs; in JSON its repo is null. A line
+written by hand needs no ref: list shows one worked out from its text, and take writes it into the line.
 Every change happens under one lock and replaces the file whole. Lines that are not requests
 (headings, notes) and lines not being changed are kept byte for byte.
 """
@@ -35,7 +36,8 @@ import secrets
 import sys
 import tempfile
 
-LINE = re.compile(r"^- \[([ xX~])\] \(([^()\n]+)\) (.*?)(\r?\n?)$", re.S)
+LINE = re.compile(r"^- \[([ xX~])\] (?:\(([^()\n]+)\) )?(.*?)(\r?\n?)$", re.S)
+ANY = "any"  # written for a request that names no repo: the plan decides where it belongs
 MARK = re.compile(r"^\[(hotfix|review|auto)\]\s*")
 # The last {ref:...} of the line, with nothing after it but what this script appends.
 REF = re.compile(r"^(.*?)\s*\{ref:([a-z][a-z0-9-]{2,63})\}((?: → (?:\d{3,}(?: \(abandoned\))?|closed: [^{}\n]*))?)\s*$", re.S)
@@ -86,7 +88,7 @@ class Backlog:
         used = {i["ref"] for i in items if i["ref"]}
         for i in items:
             if not i["ref"]:  # identical hand-written lines still get a ref each
-                base = "h" + hashlib.sha1(("(%s) %s" % (i["repo"], i["raw"])).encode()).hexdigest()[:8]
+                base = "h" + hashlib.sha1(("(%s) %s" % (i["repo"] or ANY, i["raw"])).encode()).hexdigest()[:8]
                 ref, k = base, 2
                 while ref in used:
                     ref, k = "%s-%d" % (base, k), k + 1
@@ -110,6 +112,9 @@ def parse(n, line):
     if not m:
         return None
     state, repo, rest, _ = m.groups()
+    if not rest.strip():
+        return None
+    repo = None if repo == ANY else repo
     item = {"ref": None, "repo": repo, "type": "feature", "auto": False, "text": "", "state": STATES[state],
             "n": n, "raw": rest, "after": ""}
     r = REF.match(rest)
@@ -150,7 +155,7 @@ def mark(b, item, state, ref=False, suffix=""):
     _, repo, rest, end = LINE.match(b.lines[item["n"]]).groups()
     if ref and not REF.match(rest):
         rest = "%s {ref:%s}" % (rest.rstrip(), item["ref"])
-    b.lines[item["n"]] = "- [%s] (%s) %s%s" % (state, repo, rest.rstrip() + suffix if suffix else rest, end)
+    b.lines[item["n"]] = "- [%s] (%s) %s%s" % (state, repo or ANY, rest.rstrip() + suffix if suffix else rest, end)
 
 
 def options(args, flags, valued):
@@ -211,7 +216,7 @@ def cmd_list(args):
         die("list takes at most one repo")
     with Backlog() as b:
         items = b.items()
-    items = [i for i in items if (not pos or i["repo"] == pos[0]) and ("--auto" not in opt or i["auto"])]
+    items = [i for i in items if (not pos or (i["repo"] or ANY) == pos[0]) and ("--auto" not in opt or i["auto"])]
     found = [i for i in items if i["state"] == "open"]
     taken = [i for i in items if i["state"] == "taken"]
     if "--json" in opt:
@@ -219,11 +224,11 @@ def cmd_list(args):
         return
     for i in found:
         kind = "" if i["type"] == "feature" else "[%s] " % i["type"]
-        print("%s  (%s) %s%s%s" % (i["ref"], i["repo"], kind, "[auto] " if i["auto"] else "", i["text"]))
+        print("%s  (%s) %s%s%s" % (i["ref"], i["repo"] or ANY, kind, "[auto] " if i["auto"] else "", i["text"]))
     print("%d open" % len(found))
     for i in taken:
         job = job_for(i["ref"])
-        print("taken: %s (%s) %s, %s" % (i["ref"], i["repo"], i["text"],
+        print("taken: %s (%s) %s, %s" % (i["ref"], i["repo"] or ANY, i["text"],
                                           "job %s was created but not linked" % job if job else "no job"))
 
 
@@ -244,7 +249,7 @@ def cmd_take(args):
             if item["state"] == "done":
                 die("%s is already done: %s" % (ref, b.lines[item["n"]].strip()))
         else:
-            item = next((i for i in b.items() if i["state"] == "open" and (not repo or i["repo"] == repo)), None)
+            item = next((i for i in b.items() if i["state"] == "open" and (not repo or (i["repo"] or ANY) == repo)), None)
             if not item:
                 die("nothing open" + (" for " + repo if repo else ""), 3)
         mark(b, item, "~", ref=True)

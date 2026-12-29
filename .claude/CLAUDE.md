@@ -24,6 +24,9 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
 | `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
+| `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
+| `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
+| `scripts/sessions.py` | Starts background Claude sessions, for `serve.py` and `parts.py`. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 
@@ -44,7 +47,7 @@ installed at user scope as `foundry@jatinsangwan`.
 ## Jobs
 
 - **A job is a whole piece of work; a part is one pull request in one repo.** People see its code
-  (F-7, B-8) and its name, never a bare number. The kinds and what each ends with are in
+  (F-7, B-8) and its name, never a bare number. `references/parts.md` is the contract for parts. The kinds and what each ends with are in
   `skills/new/SKILL.md` § 1.
 - **Words, not symbols.** What a job or part is doing is said in words, from `js/jobs.js`. Yellow
   means "your call" and nothing else.

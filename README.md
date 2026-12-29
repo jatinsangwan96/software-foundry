@@ -55,6 +55,16 @@ Cost is an estimate at API list prices, the same for every version, so versions 
 
 A job is a whole piece of work, and its kind says how it ends: **F** feature, **B** bug, **U** upkeep (clean-up, tooling, performance, docs), **R** review, **D** design (an approved mockup or plan, no code) and **Q** question (a written answer, no code). Each has a name and a code, such as `F-7`; commands take either.
 
+## Work across several repos
+
+A request does not have to name a repo. When the work needs more than one pull request, the plan splits it into **parts**, one per pull request, and you approve one plan for all of them, with the contracts they share. Then:
+
+1. Each part is built, checked and reviewed in its own background session, inside its own repo. Parts that don't wait for each other run side by side, three at a time (`{"max_parts": 3}` in `~/.claude/foundry/settings.json`).
+2. When all are built, foundry runs them together on your machine, linked to each other, and tries the whole. Nothing is published or deployed for this. What fails goes back to the part at fault.
+3. Then their pull requests open, and merge in the right order, with your yes for each. That one yes also covers putting it on dev; production always asks separately.
+
+How a repo runs locally is said in that repo's own config (`local` in `references/config-schema.md`). Foundry only starts what it says, on free ports, waits until it answers, passes each address on, and stops it all again. A linked package needs no change in `package.json`; for Vite apps foundry brings a small config that makes linked React packages work.
+
 ## Commands
 
 | Command | Does |
@@ -89,12 +99,15 @@ Foundry never merges on its own. A merge needs three things: an approval from an
 skills/<command>/SKILL.md      one skill per command
 agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
-                               preview, review jobs, intake/backlog, notify/slack
+                               preview, review jobs, parts, intake/backlog, notify/slack
 dashboard/*.html               the pages: index, board, backlog, metrics
 dashboard/css/, dashboard/js/  base.css and common.js are shared; each page adds one file of each
 scripts/board.py               the one writer of job.json and board.json
 scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, close, abandon
 scripts/serve.py               serves the pages on this machine and starts jobs from the backlog page
+scripts/parts.py               creates and starts the parts of a job, and says what each may do next
+scripts/local.py               runs a job's parts together on this machine; vite-linked.mjs is its Vite config
+scripts/sessions.py            starts background Claude sessions; used by serve.py and parts.py
 scripts/repos.py               where each repo set up for foundry lives
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
@@ -103,7 +116,7 @@ scripts/metrics.py             collects measurements from the session logs into 
 
 1. Pilot: one repo, the full loop, release, back-merge, backlog, board and retro
 2. Range: a repo with no UI, a package, a repo with no rules
-3. Multi-repo: parent and child jobs
+3. Several repos: parts, tried together locally, landed in order; then a warning when a release goes out of order
 4. GitHub Issues intake; scheduled runs with no one watching
 5. Model adapters for other providers
 
