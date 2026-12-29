@@ -38,8 +38,8 @@ function live([board, backlog, sessions, repos]) {
   $("#off").hidden = !!backlog;
   $("#calls").hidden = !you.length;
   $("#callrows").innerHTML = you.map(j => `<div class="call"><b>${esc(j.id)}</b><div><p>${esc(j.title)}</p><small>${esc(j.repo)}: ${esc(j.wait || j.status)}</small></div>${copy(sessions?.[j.id] ? "claude attach " + sessions[j.id] : "/foundry:status " + j.id)}</div>`).join("");
-  $("#doors").innerHTML = [["/board", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Metrics", "Cost and tokens", "What each job, agent and version used."]]
-    .map(([u, n, k, t]) => `<a href="${u}"><b>${n}</b><span><strong>${k}</strong>${t}</span></a>`).join("");
+  $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
+    .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;
   const known = new Set((repos || []).map(r => r.name)); /* a request may name a repo foundry has never seen */
   const all = [...(repos || []), ...[...new Set(open.map(d => d.repo))].filter(n => !known.has(n) && /^[\w.-]+$/.test(n)).sort().map(name => ({name, ready: false}))].sort((a, b) => b.ready - a.ready);

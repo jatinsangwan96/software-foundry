@@ -36,6 +36,9 @@ installed at user scope as `foundry@jatinsangwan`.
 - **More than four values is a select.** Use `choice()` from `js/common.js` for every filter or
   picker: it draws buttons for up to four values and foundry's own select beyond that. Repos are
   always a select. Never a native `<select>`.
+- **Each page has a yard name beside its plain one:** Gate office (index), Job yard (board), Loading
+  dock (backlog), Fuel log (metrics). The header and the index show both; the links and addresses use
+  the plain one.
 - **Draw only what changed.** A click on a row must not redraw the list.
 
 ## The board (`dashboard/board.html`)
