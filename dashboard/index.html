@@ -148,10 +148,11 @@ a.rf{display:inline-flex;align-items:center;text-decoration:none}
 .nav{width:40px;height:88px;display:grid;place-items:center;background:var(--gate);color:var(--gate-ink);font:700 20px var(--mono);border-radius:2px;box-shadow:0 3px 0 rgb(0 0 0/.3)}
 .nav:hover{background:var(--ink);color:var(--ground)}
 /* manifest reader: a job's files */
-#reader{width:min(1040px,94vw);height:min(760px,88vh);padding:0;border:2px solid var(--ink);border-radius:2px;background:var(--placard);color:var(--ink)}
+#reader{margin:auto;width:min(1040px,94vw);height:min(760px,88vh);padding:0;border:2px solid var(--ink);border-radius:2px;background:var(--placard);color:var(--ink)}
 #reader::backdrop{background:rgb(0 0 0/.5)}
 .rh{display:flex;align-items:center;justify-content:space-between;gap:12px;height:52px;padding:0 10px 0 16px;background:var(--gate);color:var(--gate-ink)}
 .rh h2{font:400 22px/1 var(--stc);letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rses{margin-left:auto;font:400 13px var(--mono);user-select:all}
 #rclose,#rfiles button{height:34px;padding:0 12px;border:1.5px solid currentColor;border-radius:2px;font:600 13px var(--sc);letter-spacing:.06em}
 .rb{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);height:calc(100% - 52px)}
 #rfiles{display:flex;flex-direction:column;gap:4px;padding:10px;overflow:auto;border-right:1.5px solid var(--line)}
@@ -173,6 +174,7 @@ a.rf{display:inline-flex;align-items:center;text-decoration:none}
  <div class="where">In view<span id="pos" aria-live="polite"></span></div>
  <div class="ctl">
   <div id="filter" role="group" aria-label="Filter by repo"></div>
+  <a class="rf" href="backlog.html">Backlog</a>
   <a class="rf" href="metrics.html">Metrics</a>
   <span id="live" role="status"></span>
   <button type="button" id="theme"><span aria-hidden="true">&#9680;</span> <span class="tv">Dark</span></button>
@@ -185,7 +187,7 @@ a.rf{display:inline-flex;align-items:center;text-decoration:none}
  <div class="edge r"><button type="button" class="nav" id="next" aria-label="Scroll bays right">&rsaquo;</button></div>
 </div>
 <dialog id="reader" aria-labelledby="rtitle">
- <header class="rh"><h2 id="rtitle"></h2><button type="button" id="rclose">Close</button></header>
+ <header class="rh"><h2 id="rtitle"></h2><code id="rses" title="Run this in a terminal to open the session"></code><button type="button" id="rclose">Close</button></header>
  <div class="rb"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
 </dialog>
 <script>
@@ -197,7 +199,7 @@ const V = {
     <span class="pl">${kind(j) === "you" ? `<span class="call"><span>${j.status === "escalated" ? "Escalated · your call" : "Your call"}</span></span>` : ""}${ttl(j)}
     <span class="kv">${TAGS[j.type] ? `<span class="${TAGS[j.type]}">${esc(j.type.toUpperCase())}</span>` : ""}${s[1].length > 1 ? `<span>${esc(j.status)}</span>` : ""}${ver(j) ? `<span>${esc(ver(j))}</span>` : ""}${partOf(j) ? `<span>↳ ${esc(partOf(j))}</span>` : ""}</span>
     ${msg(j) ? `<span class="m">${kind(j) === "other" ? "<b>SEALED</b>" : ""}${esc(msg(j))}</span>` : ""}
-    ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}</span>`),
+    ${j.rounds.length ? `<span class="rds">${rounds(j)}</span>` : ""}${intv(j) ? `<span class="iv">${intv(j)}</span>` : ""}${kind(j) === "you" && attach(j) ? `<span class="iv">${esc(attach(j))}</span>` : ""}</span>`),
   group: j => gbtn(j, `<span class="gh"><span>Bill of lading · ${esc(j.id)}</span><span class="ag">${age(j)}</span></span>${ttl(j)}
     <span class="kv"><span>cross-repo, from ${esc(j.repo)}</span>${intv(j) ? `<span>${intv(j)}</span>` : ""}</span>
     <span class="tb">${kids(j).map(c => `<span class="tr ${c.k}"><span>${esc(c.id)}</span><span>${esc(c.repo)}</span><span><span>${esc(c.stage)}</span></span></span>`).join("")}</span>`)
@@ -284,6 +286,12 @@ function norm(b) {
   return {version: 1, ...b, jobs};
 }
 
+/* sessions the backlog page started: the command that opens each, while it can still be opened */
+let ses = {};
+const attach = j => ses[j.id] && !done(j) ? "claude attach " + ses[j.id] : "";
+const sessions = () => fetch("api/sessions", {cache: "no-store"}).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+  .then(s => { if (JSON.stringify(s) !== JSON.stringify(ses)) { ses = s; render(); } });
+
 /* theme: explicit choice in localStorage wins, else the OS preference */
 const mq = matchMedia("(prefers-color-scheme: dark)");
 function theme() {
@@ -345,13 +353,14 @@ $("#cols").onclick = e => {
   const c = e.target.closest(".card,.grp"); if (!c) return;
   cur = byId(c.dataset.id); if (!cur) return;
   $("#rtitle").textContent = `${cur.id} · ${cur.title}`;
+  $("#rses").textContent = attach(cur);
   const files = ["job.json", ...(cur.files || []).filter(x => x !== "job.json")];
   rf.innerHTML = files.map(f => `<button type="button" data-f="${esc(f)}">${esc(f)}</button>`).join("");
   rd.showModal(); show(files.includes("spec.md") ? "spec.md" : "job.json");
 };
 rf.onclick = e => { const b = e.target.closest("button"); if (b && cur) show(b.dataset.f); };
 $("#rclose").onclick = () => rd.close();
-theme(); render(); tick(); setInterval(tick, 2000);
+theme(); render(); tick(); setInterval(tick, 2000); sessions(); setInterval(sessions, 10000);
 
 </script>
 </body>

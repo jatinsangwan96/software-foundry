@@ -33,6 +33,7 @@ Use AskUserQuestion, at most four questions per call, and only for gaps. Always 
 ## 5. Write
 - `mkdir -p <repo_path>/.claude/foundry` and write `config.json` there (the whole file, via a temp file and `mv`).
 - Make sure it is ignored. Run `git -C <repo_path> check-ignore -q .claude/foundry/config.json`. If it is not ignored, add `.claude/foundry/` to the user's global excludes file (`git config --global core.excludesFile`) on the user's yes. Never add it to the repo's `.gitignore`.
+- Record where the repo is, so the backlog page can start its jobs: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/repos.py add <repo> <repo_path>`. Do this on a `--refresh` too, and when a config already exists and the user keeps it.
 - Make sure `~/.claude/foundry/{jobs,repos,lessons,worktrees}` exist. Create `board.json` (`{"version":1,"jobs":[]}`) and `backlog.md` (`# Backlog`) if they are missing.
 
 ## 6. Report

@@ -111,10 +111,10 @@ def parse(n, line):
         return None
     state, repo, rest, _ = m.groups()
     item = {"ref": None, "repo": repo, "type": "feature", "auto": False, "text": "", "state": STATES[state],
-            "n": n, "raw": rest}
+            "n": n, "raw": rest, "after": ""}
     r = REF.match(rest)
     if r:
-        rest, item["ref"], _ = r.groups()
+        rest, item["ref"], item["after"] = r.groups()
     while True:
         k = MARK.match(rest)
         if not k:
@@ -129,7 +129,7 @@ def parse(n, line):
 
 
 def public(item):
-    return {k: v for k, v in item.items() if k not in ("n", "raw")}
+    return {k: v for k, v in item.items() if k not in ("n", "raw", "after")}
 
 
 def job_for(ref):
