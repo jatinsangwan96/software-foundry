@@ -17,7 +17,7 @@ Read these first. They are the contract for this run:
 - ${CLAUDE_PLUGIN_ROOT}/references/decision-points.md
 
 ## 1. Parse
-- `--later`: append `- [ ] (<repo>) [hotfix]? <request>` to `~/.claude/foundry/backlog.md`, confirm, and stop.
+- `--later`: add the request to the backlog (**add** in ${CLAUDE_PLUGIN_ROOT}/references/intake/backlog.md, with `--type hotfix` when `--hotfix` is given), show the line with its ref, and stop.
 - `--hotfix` sets the type to hotfix. With no flag, ask with AskUserQuestion whether this is a **feature** or a **hotfix** (one question). If the request clearly describes a production bug, recommend hotfix.
 - `--research` sets `research: true`. `--tag @a,@b` sets `tag` to that list of names. They are mentioned in the review request in place of the config's `review.reviewers`; the channel-wide ping in the template is still sent.
 
