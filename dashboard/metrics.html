@@ -82,7 +82,10 @@ th[aria-sort] button::after{content:" ↓"}
 .facts b{display:block;font:700 16px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
 #jobsel{height:32px;padding:0 8px;border:1.5px solid var(--ink);border-radius:2px;font:600 13px var(--sc);background:var(--placard)}
 .note{font:400 12px var(--mono);color:var(--dim);margin-top:8px}
-.sub{font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;margin:14px 0 2px}
+.tabs{display:flex;gap:0;margin:4px 0 12px;border-bottom:1.5px solid var(--line)}
+.tabs button{height:34px;padding:0 16px;margin-bottom:-1.5px;font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border-bottom:3px solid transparent}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
 .hint{font:500 13px var(--sc);color:var(--dim);margin-bottom:10px}
 .flow{list-style:none;padding:0;margin:0 0 6px;display:flex;flex-wrap:wrap;align-items:center;row-gap:16px}
 .flow>li{display:flex;flex-direction:row;align-items:center}
@@ -161,13 +164,20 @@ th[aria-sort] button::after{content:" ↓"}
  </section>
 
  <section class="pl" id="job" aria-labelledby="h-job">
-  <header><h2 id="h-job">Job</h2><label><span class="sr" hidden>Job</span><select id="jobsel" aria-label="Job to show"></select></label><p>The path the job took, then each run on a timeline with its context turn by turn.</p></header>
+  <header><h2 id="h-job">Job</h2><label><span class="sr" hidden>Job</span><select id="jobsel" aria-label="Job to show"></select></label><p>The path the job took, or its runs on a timeline.</p></header>
   <div class="facts" id="jFacts"></div>
-  <h3 class="sub">Path</h3>
-  <p class="hint">Each box is one agent at work, numbered in the order they ran. Agents in one dashed frame ran at the same time. A yellow box is where you stepped in. An agent sent back to work shows again, marked resumed.</p>
-  <ol class="flow" id="jFlow" aria-label="The path this job took"></ol>
-  <h3 class="sub">Timeline</h3>
-  <div class="chart" id="cJob"></div>
+  <div class="tabs" role="tablist" aria-label="Job view">
+   <button type="button" role="tab" id="tab-path" aria-controls="pan-path" data-view="path">Path</button>
+   <button type="button" role="tab" id="tab-time" aria-controls="pan-time" data-view="time">Timeline</button>
+  </div>
+  <div role="tabpanel" id="pan-path" aria-labelledby="tab-path">
+   <p class="hint">Each box is one agent at work, numbered in the order they ran. Agents in one dashed frame ran at the same time. A yellow box is where you stepped in. An agent sent back to work shows again, marked resumed.</p>
+   <ol class="flow" id="jFlow" aria-label="The path this job took"></ol>
+  </div>
+  <div role="tabpanel" id="pan-time" aria-labelledby="tab-time">
+   <p class="hint">Each run on a time axis, idle stretches squeezed, with its context turn by turn on the right.</p>
+   <div class="chart" id="cJob"></div>
+  </div>
  </section>
 
  <section class="pl" aria-labelledby="h-orch">
@@ -196,6 +206,7 @@ const size = kb => kb >= 1024 ? (kb / 1024).toFixed(1) + " MB" : Math.round(kb) 
 const wrapPh = p => p === "approve" || p === "retro" ? "wrap" : p;
 const NS = "http://www.w3.org/2000/svg";
 let M = null, ver = localStorage.getItem("foundry-metrics-ver") || "all", jobSel = null, runSort = "cost";
+let view = localStorage.getItem("foundry-metrics-view") === "time" ? "time" : "path";
 
 /* ---- tooltip: one, follows the pointer ---- */
 const tip = $("#tip");
@@ -400,10 +411,11 @@ function jobView() {
   const j = M.jobs[jobSel], host = $("#cJob");
   if (!j) { host.innerHTML = ""; $("#jFacts").innerHTML = ""; $("#jFlow").innerHTML = ""; return; }
   const rs = Object.values(M.runs).filter(r => r.job === j.id && r.turns > 0 && r.start).sort((a, b) => a.start.localeCompare(b.start));
-  flow(j, rs);
   const f = (k, v) => `<div>${k}<b>${v}</b></div>`;
   $("#jFacts").innerHTML = f("Repo", esc(j.repo || "?")) + f("Version", "v" + esc(j.version || "?")) + f("Status", esc(j.status || "?")) + f("Rounds", j.rounds) + f("Complexity", esc(j.complexity || "—")) +
     f("Builders", esc((j.builders || []).filter(Boolean).join(", ") || "—")) + f("Interventions", j.interventions) + f("Agent runs", rs.length) + f("Est. cost", usd(j.cost)) + f("Orchestrator", usd(j.phases.orchestrator || 0));
+  tabs();
+  if (view === "path") { flow(j, rs); return; }
   const W = width(host), rh = 34, L = 210, SP = Math.min(220, W * .22), R = 130, TOP = 18, H = rs.length * rh + 30 + TOP;
   const s = svg(host, W, H, `Agent runs of job ${j.id}`);
   if (!rs.length) { text(s, 0, 20, "No agent runs recorded."); return; }
@@ -452,6 +464,23 @@ function jobView() {
       (tk.length ? `<hr style="border:0;border-top:1px solid #ffffff30;margin:5px 0">Biggest tool results` + tk.map(([k, v]) => row(tool(k), size(v))).join("") : ""));
   });
 }
+
+/* ---- job view tabs: Path or Timeline, one at a time ---- */
+function tabs() {
+  document.querySelectorAll('[role=tab]').forEach(t => {
+    const on = t.dataset.view === view;
+    t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+    $("#" + t.getAttribute("aria-controls")).hidden = !on;
+  });
+}
+function setView(v, focus) {
+  view = v; localStorage.setItem("foundry-metrics-view", v); jobView();
+  if (focus) $(`[role=tab][data-view=${v}]`).focus();
+}
+document.querySelectorAll('[role=tab]').forEach(t => {
+  t.onclick = () => setView(t.dataset.view);
+  t.onkeydown = e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); setView(view === "path" ? "time" : "path", true); } };
+});
 
 /* ---- E2: the path a job took ---- */
 const NAME = {"spec-writer": "Spec writer", researcher: "Researcher", designer: "Designer", builder: "Builder", verifier: "Verifier",

@@ -46,8 +46,7 @@ To override a stage's model for one repo, use the config's `models` block (`buil
 - cost per job, split by phase and grouped by plugin version;
 - the median job and each phase's share in every version;
 - each agent's starting and peak context;
-- one job's path as a map: numbered steps from intake to its last status, agents that ran at the same time framed together, round markers, your stops, and each review's verdict;
-- the same runs on a timeline, each with its round, model, time and context curve;
+- one job at a time, in two tabs: **Path**, a map of numbered steps from intake to its last status with agents that ran at the same time framed together, round markers, your stops and each review's verdict; and **Timeline**, the same runs on a time axis, each with its round, model and context curve;
 - the orchestrator sessions.
 
 Cost is an estimate at API list prices, the same for every version, so versions compare fairly; it is not what a subscription bills.
