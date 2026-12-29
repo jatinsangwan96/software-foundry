@@ -25,7 +25,7 @@ H = os.path.expanduser(os.environ.get("FOUNDRY_HOME", "~/.claude/foundry"))
 CLAUDE = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))
 OUT = os.path.join(H, "metrics.json")
 SCHEMA = 1
-PARSER = 2  # bump when parsing changes: logs still on disk are read again, records of deleted ones stay
+PARSER = 3  # bump when parsing changes: logs still on disk are read again, records of deleted ones stay
 
 # $ per million tokens: input, cache write (5 min), cache write (1 hour), cache read, output.
 # Cache reads are each model's own published price, not one fixed fraction of input.
@@ -43,6 +43,7 @@ SERIES = 48  # points kept of each run's context curve
 
 JOB_RE = re.compile(r"jobs/(\d{3})-([a-z0-9][a-z0-9-]*)")
 ROUND_RE = re.compile(r"^Round: (\d+)", re.M)
+RESUME = "The coordinator sent a message"
 VERSION_RE = re.compile(r"^Base directory for this skill: \S*/foundry/(\d+\.\d+\.\d+)/skills/")
 
 
@@ -88,6 +89,8 @@ def parse_log(path, want_versions=False):
     compactions = 0
     versions = []
     start = end = None
+    # A visit is one stretch of work: the first prompt, then each message that resumed the agent (SendMessage).
+    visits = [{"start": None, "end": None, "turns": 0, "cost": 0.0, "ctx_peak": 0, "round": None}]
     with open(path, errors="ignore") as fh:
         for line in fh:
             try:
@@ -103,6 +106,10 @@ def parse_log(path, want_versions=False):
                 tx = text_of(m)
                 if first_prompt is None and not d.get("isMeta") and tx:
                     first_prompt = tx
+                elif tx and visits[-1]["turns"] and (tx.startswith(RESUME) or not d.get("isMeta")):
+                    rr = re.search(r"\bRound (\d+)\b", tx)
+                    visits.append({"start": ts, "end": ts, "turns": 0, "cost": 0.0, "ctx_peak": 0,
+                                   "round": int(rr.group(1)) if rr else None})
                 # A skill load is the only marker of the plugin version; reminders that quote old paths are not.
                 if want_versions and ts and not d.get("isCompactSummary"):
                     g = VERSION_RE.match(tx)
@@ -120,7 +127,11 @@ def parse_log(path, want_versions=False):
                 if mid and u:
                     if mid not in seen:
                         order.append(mid)
-                    seen[mid] = (m.get("model"), u, ts)
+                        v = visits[-1]
+                        v["turns"] += 1
+                        v["start"] = v["start"] or ts
+                        v["end"] = ts or v["end"]
+                    seen[mid] = (m.get("model"), u, ts, len(visits) - 1)
                     start = start or ts
                     end = ts or end
     turns = [seen[i] for i in order]
@@ -128,13 +139,15 @@ def parse_log(path, want_versions=False):
     models = collections.Counter()
     ctx = []
     usd = 0.0
-    for model, u, _ in turns:
+    for model, u, _, vi in turns:
         for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"):
             tok[k] += u.get(k, 0) or 0
         models[family(model)] += 1
         ctx.append((u.get("input_tokens", 0) or 0) + (u.get("cache_read_input_tokens", 0) or 0)
                    + (u.get("cache_creation_input_tokens", 0) or 0))
         usd += cost(u, model)
+        visits[vi]["cost"] += cost(u, model)
+        visits[vi]["ctx_peak"] = max(visits[vi]["ctx_peak"], ctx[-1])
     if len(ctx) > SERIES:
         step = (len(ctx) - 1) / (SERIES - 1)
         series = [ctx[round(k * step)] for k in range(SERIES)]
@@ -150,6 +163,7 @@ def parse_log(path, want_versions=False):
         "tools": dict(tools.most_common()),
         "result_kb": {k: round(v, 1) for k, v in result_kb.most_common() if v >= 1},
         "compactions": compactions, "start": start, "end": end,
+        "visits": [dict(v, cost=round(v["cost"], 4)) for v in visits if v["turns"]],
     }, first_prompt or "", versions
 
 
@@ -274,6 +288,12 @@ def collect():
             "builders": [r.get("builder") for r in rounds],
             "verify": [r.get("verify") for r in rounds],
             "interventions": len(jj.get("interventions") or []),
+            "round_results": [{"n": r.get("n"), "verify": r.get("verify"), "reviews": r.get("reviews") or {}}
+                              for r in rounds],
+            "stops": [{"at": i.get("at"), "stage": i.get("stage"), "kind": i.get("kind"),
+                       "note": (i.get("note") or "")[:160]} for i in jj.get("interventions") or []],
+            "pr": (jj.get("pr") or {}).get("number") if isinstance(jj.get("pr"), dict) else jj.get("pr"),
+            "updated": jj.get("updated"),
         }
 
     # Totals per job: agents by phase, plus the job's share of its sessions.

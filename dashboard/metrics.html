@@ -82,6 +82,28 @@ th[aria-sort] button::after{content:" ↓"}
 .facts b{display:block;font:700 16px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
 #jobsel{height:32px;padding:0 8px;border:1.5px solid var(--ink);border-radius:2px;font:600 13px var(--sc);background:var(--placard)}
 .note{font:400 12px var(--mono);color:var(--dim);margin-top:8px}
+.sub{font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;margin:14px 0 2px}
+.hint{font:500 13px var(--sc);color:var(--dim);margin-bottom:10px}
+.flow{list-style:none;padding:0;margin:0 0 6px;display:flex;flex-wrap:wrap;align-items:center;row-gap:16px}
+.flow>li{display:flex;flex-direction:row;align-items:center}
+.flow>li:not(:last-child)::after{content:"";flex:none;width:30px;height:12px;margin:0 2px;background:var(--dim);clip-path:polygon(0 5px,22px 5px,22px 0,30px 6px,22px 12px,22px 7px,0 7px)}
+.step{display:flex;flex-direction:column;gap:3px}
+.step>.k{font:700 11px var(--mono);color:var(--dim)}
+.par{display:flex;flex-direction:column;gap:6px;padding:6px;border:1.5px dashed var(--dim);border-radius:2px}
+.par>.pl2{font:700 10px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.box{display:block;width:158px;padding:5px 8px 6px;background:var(--placard);border:1.5px solid var(--ink);border-top:5px solid var(--c);border-radius:1px;text-align:left;font:13px/1.3 var(--sc);cursor:default}
+.box b{display:block;font:700 14px/1.15 var(--sc);letter-spacing:.02em}
+.box .m{display:block;font:400 11px var(--mono);color:var(--dim)}
+.box .v{font:700 11px var(--mono);margin-left:4px}
+.box .v.ok::before{content:"✓ ";color:#0aac23}
+.box .v.no::before{content:"✕ ";color:#dc3c3d}
+.box .rs{font:700 10px var(--sc);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.box.in{background:var(--gate);color:var(--gate-ink);border-color:var(--gate);border-top-color:var(--gate-dim)}
+.box.in .m{color:var(--gate-dim)}
+.box.you{background:var(--you);color:var(--you-ink);border-color:var(--you-ink);border-top-color:var(--you-ink)}
+.box.you .m{color:var(--you-ink)}
+.box.end{border-style:double;border-width:3px;border-top-width:5px}
+.rnd{font:400 18px/1 var(--stc);letter-spacing:.04em;padding:6px 8px;border-left:3px solid var(--ink);color:var(--ink);white-space:nowrap}
 #tip{position:fixed;z-index:9;pointer-events:none;max-width:320px;padding:8px 10px;background:var(--gate);color:var(--gate-ink);border-radius:2px;font:12px/1.45 var(--mono);box-shadow:0 4px 14px rgb(0 0 0/.3);opacity:0;transition:opacity .08s}
 #tip b{font:700 13px var(--sc);letter-spacing:.04em}
 #tip .r{display:flex;justify-content:space-between;gap:14px}
@@ -139,8 +161,12 @@ th[aria-sort] button::after{content:" ↓"}
  </section>
 
  <section class="pl" id="job" aria-labelledby="h-job">
-  <header><h2 id="h-job">Job</h2><label><span class="sr" hidden>Job</span><select id="jobsel" aria-label="Job to show"></select></label><p>Every agent run in order: when it ran, its round, and its context turn by turn.</p></header>
+  <header><h2 id="h-job">Job</h2><label><span class="sr" hidden>Job</span><select id="jobsel" aria-label="Job to show"></select></label><p>The path the job took, then each run on a timeline with its context turn by turn.</p></header>
   <div class="facts" id="jFacts"></div>
+  <h3 class="sub">Path</h3>
+  <p class="hint">Each box is one agent at work, numbered in the order they ran. Agents in one dashed frame ran at the same time. A yellow box is where you stepped in. An agent sent back to work shows again, marked resumed.</p>
+  <ol class="flow" id="jFlow" aria-label="The path this job took"></ol>
+  <h3 class="sub">Timeline</h3>
   <div class="chart" id="cJob"></div>
  </section>
 
@@ -372,8 +398,9 @@ function jobView() {
   sel.innerHTML = [...all].reverse().map(j => `<option value="${esc(j.id)}"${j.id === jobSel ? " selected" : ""}>${esc(j.id)} · ${esc(j.slug)} (v${esc(j.version || "?")})</option>`).join("");
   sel.onchange = () => { jobSel = sel.value; render(); };
   const j = M.jobs[jobSel], host = $("#cJob");
-  if (!j) { host.innerHTML = ""; $("#jFacts").innerHTML = ""; return; }
+  if (!j) { host.innerHTML = ""; $("#jFacts").innerHTML = ""; $("#jFlow").innerHTML = ""; return; }
   const rs = Object.values(M.runs).filter(r => r.job === j.id && r.turns > 0 && r.start).sort((a, b) => a.start.localeCompare(b.start));
+  flow(j, rs);
   const f = (k, v) => `<div>${k}<b>${v}</b></div>`;
   $("#jFacts").innerHTML = f("Repo", esc(j.repo || "?")) + f("Version", "v" + esc(j.version || "?")) + f("Status", esc(j.status || "?")) + f("Rounds", j.rounds) + f("Complexity", esc(j.complexity || "—")) +
     f("Builders", esc((j.builders || []).filter(Boolean).join(", ") || "—")) + f("Interventions", j.interventions) + f("Agent runs", rs.length) + f("Est. cost", usd(j.cost)) + f("Orchestrator", usd(j.phases.orchestrator || 0));
@@ -423,6 +450,62 @@ function jobView() {
     hover(hit, () => `<b>${esc(r.agent)}${r.round ? " · round " + r.round : ""}</b><br>${esc(r.description || "")}` + row("Model", esc(r.model || "")) + row("Turns", r.turns) + row("Context start", kt(r.ctx_first)) + row("Context peak", kt(r.ctx_peak)) +
       row("Cache writes", kt(r.tokens.cache_write)) + row("Cache reads", kt(r.tokens.cache_read)) + row("Output", kt(r.tokens.output)) + row("Ran for", Math.round((b - a) / 6e4) + " min") + row("Cost", usd(r.cost)) +
       (tk.length ? `<hr style="border:0;border-top:1px solid #ffffff30;margin:5px 0">Biggest tool results` + tk.map(([k, v]) => row(tool(k), size(v))).join("") : ""));
+  });
+}
+
+/* ---- E2: the path a job took ---- */
+const NAME = {"spec-writer": "Spec writer", researcher: "Researcher", designer: "Designer", builder: "Builder", verifier: "Verifier",
+  "review-security": "Security review", "review-code": "Code review", "review-ux": "UX review", "review-ui": "UI review",
+  "review-compat": "Compat review", "review-data": "Data review", approver: "Approver", retro: "Retro"};
+const dt = s => s ? new Date(s).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+function verdict(j, agent, n) {
+  const rr = (j.round_results || []).find(x => x.n === n);
+  if (!rr) return null;
+  const v = agent === "verifier" ? rr.verify : agent.startsWith("review-") ? (rr.reviews || {})[agent.slice(7)] : null;
+  return v && v !== "running" && v !== "-" ? v : null;
+}
+function flow(j, runs) {
+  const ev = [{t: "intake", at: j.created}];
+  runs.forEach(r => (r.visits && r.visits.length ? r.visits : [{start: r.start, end: r.end, turns: r.turns, cost: r.cost, ctx_peak: r.ctx_peak, round: r.round}])
+    .forEach((v, i) => ev.push({t: "run", at: v.start, end: v.end || v.start, r, v, round: v.round ?? r.round, resumed: i > 0})));
+  (j.stops || []).forEach(x => ev.push({t: "stop", at: x.at, x}));
+  ev.sort((a, b) => (a.at || "").localeCompare(b.at || "") || (a.t === "intake" ? -1 : 0));
+  const steps = [];
+  for (const e of ev) {
+    const g = steps[steps.length - 1], t = +new Date(e.at);
+    // parallel: it began while an agent of the step was still at work, or within seconds of the step (one dispatch)
+    if (e.t === "run" && g && g.t === "run" && (t < g.until - 5e3 || t - g.from < 15e3)) { g.items.push(e); g.until = Math.max(g.until, +new Date(e.end)); }
+    else steps.push({t: e.t, items: [e], from: t, until: +new Date(e.end || e.at)});
+  }
+  steps.push({t: "end", items: [{t: "end"}]});
+  const box = e => {
+    if (e.t === "intake") return `<span class="box in"><b>Intake</b><span class="m">${esc(dt(e.at))}</span></span>`;
+    if (e.t === "end") return `<span class="box end" style="--c:var(--ink)"><b>${esc(j.status || "?")}</b><span class="m">${j.pr ? "PR #" + esc(j.pr) + " · " : ""}${esc(dt(j.updated))}</span></span>`;
+    if (e.t === "stop") return `<span class="box you"><b>You · ${esc((e.x.kind || "").replace(/-/g, " "))}</b><span class="m">at ${esc(e.x.stage || "")} · ${esc(dt(e.at))}</span></span>`;
+    const r = e.r, v = e.v, vd = verdict(j, r.agent, e.round);
+    return `<span class="box" style="--c:${PC[wrapPh(r.phase)]}"><b>${esc(NAME[r.agent] || r.agent)}${vd ? `<span class="v ${vd === "PASS" ? "ok" : "no"}">${esc(vd)}</span>` : ""}</b>` +
+      `<span class="m">${e.round ? "round " + e.round + " · " : ""}${esc(r.model || "")}${e.resumed ? ' · <span class="rs">resumed</span>' : ""}</span>` +
+      `<span class="m">${v.turns} turns · ${usd(v.cost)} · peak ${kt(v.ctx_peak || r.ctx_peak)}</span></span>`;
+  };
+  let n = 0, cur = 0, html = "";
+  const tips = [];
+  for (const g of steps) {
+    const rd = g.t === "run" ? Math.max(0, ...g.items.map(e => e.round || 0)) : 0;
+    if (rd > cur) { html += `<li class="rnd">Round ${rd}</li>`; cur = rd; }
+    n++;
+    const inner = g.items.length > 1 ? `<span class="par"><span class="pl2">In parallel · ${g.items.length}</span>${g.items.map(box).join("")}</span>` : box(g.items[0]);
+    html += `<li><span class="step"><span class="k">${n}</span>${inner}</span></li>`;
+    g.items.forEach(e => tips.push(e));
+  }
+  const host = $("#jFlow");
+  host.innerHTML = html;
+  const runBoxes = [...host.querySelectorAll(".box")];
+  runBoxes.forEach((b, i) => {
+    const e = tips[i];
+    if (!e) return;
+    if (e.t === "run") hover(b, () => `<b>${esc(NAME[e.r.agent] || e.r.agent)}${e.round ? " · round " + e.round : ""}</b><br>${esc(e.r.description || "")}` + row("Model", esc(e.r.model || "")) + row("Started", dt(e.at)) +
+      row("Ran for", Math.max(1, Math.round((+new Date(e.end) - +new Date(e.at)) / 6e4)) + " min") + row("Turns", e.v.turns) + row("Peak context", kt(e.v.ctx_peak || e.r.ctx_peak)) + row("Cost", usd(e.v.cost)));
+    else if (e.t === "stop") hover(b, `<b>You stepped in · ${esc(e.x.kind || "")}</b><br>${esc(e.x.note || "")}`);
   });
 }
 
