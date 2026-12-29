@@ -15,7 +15,7 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/backlog.md. Every step below uses i
 2. If nothing is open (exit code 3), say so. Run `backlog.py list` and show the count of open lines per repo and every `taken:` line it prints. If the ref is already taken, show what the script says: when a job was created from it, run the `link` command it gives and point to `/foundry:status <id>`; otherwise ask before releasing it, because another session may be starting it now.
 3. Show the request. If its `repo` is not the current repo, ask for that repo's local path and work from there.
 4. Start it by its `type`, and pass `source=<ref>` when creating the job:
-   - `feature` or `hotfix`: exactly as `/foundry:new` would (read ${CLAUDE_PLUGIN_ROOT}/skills/new/SKILL.md and follow it), with `text` as the request. The line already gives the type, so don't ask for it.
+   - `feature` or `hotfix`: exactly as `/foundry:new` would (read ${CLAUDE_PLUGIN_ROOT}/skills/new/SKILL.md and follow it), with `text` as the request. A `[hotfix]` line is an urgent bug, so don't ask for its kind or type. On any other line, take the kind from the words (new § 1) and ask only when two fit.
    - `review`: exactly as `/foundry:review` would (read ${CLAUDE_PLUGIN_ROOT}/skills/review/SKILL.md and follow it), with the pull request `text` names.
 5. As soon as the job exists, before driving it: `backlog.py link <ref> <id>`. If no job is created, say why, and:
    - it can never start (the pull request is merged, closed or already has a review job): `backlog.py close <ref> "<why>"`, so it does not block the lines below it;

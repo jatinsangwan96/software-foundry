@@ -24,7 +24,7 @@ Read these first. They are the contract for this run:
 - With nothing left, stop.
 
 ## 2. Create the jobs
-For each PR, as `/foundry:new` § 2 does, with the board script's `new`: `type=review`, `title="Review #<n>: <PR title>"` and a slug from the PR title. It allocates each id under a lock, so jobs created one after another never share one.
+For each PR, as `/foundry:new` § 2 does, with the board script's `new`: `type=review`, `name="PR #<n>: <what it changes, in a few words>"`, `title="Review #<n>: <PR title>"` and a slug from the PR title. It allocates each id under a lock, so jobs created one after another never share one.
 
 ## 3. Drive
 Drive every job by `review-jobs.md` from `intake`, side by side: at each stage, dispatch the agents of every job that is at that stage in one message, and wait for all of them. Ask the run-code question (review-jobs § intake, step 5) for all PRs together, before any job runs code.

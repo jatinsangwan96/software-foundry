@@ -1,4 +1,5 @@
 import {$, esc, getJSON, saved, save, choice} from "/js/common.js";
+import {code, nameOf} from "/js/jobs.js";
 
 const PH = [["build","Build"],["orchestrator","Orchestrator"],["review","Review"],["verify","Verify"],["spec","Spec"],["design","Design"],["research","Research"],["wrap","Approve + retro"]];
 const PC = Object.fromEntries(PH.map((p, i) => [p[0], `var(--p${i + 1})`]));
@@ -114,14 +115,14 @@ function jobsChart() {
       acc += p[k];
     });
     if (j.id === jobSel) el("rect", {x: x - 3, y: y(j.cost) - 3, width: bw + 6, height: y(0) - y(j.cost) + 3, class: "sel"}, s);
-    if (slot >= 22 || i % Math.ceil(22 / slot) === 0) text(s, cx, H - B + 16, j.id, {"text-anchor": "middle"});
+    if (slot >= 22 || i % Math.ceil(22 / slot) === 0) text(s, cx, H - B + 16, code(j), {"text-anchor": "middle"});
     if (j.version !== prevV) {
       if (i) el("line", {x1: cx - slot / 2, x2: cx - slot / 2, y1: T, y2: H - B + 40, class: "grid", "stroke-dasharray": "3 3"}, s);
       text(s, cx - slot / 2 + 4, H - B + 37, "v" + (j.version || "?"), {class: "lab"});
       prevV = j.version;
     }
-    const hit = el("rect", {x: cx - slot / 2, y: T, width: slot, height: ph, class: "hit", tabindex: 0, "aria-label": `Job ${j.id}, ${usd(j.cost)}`}, s);
-    hover(hit, () => `<b>${esc(j.id)} · ${esc(j.slug)}</b><br>${esc(j.repo || "")} · v${esc(j.version || "?")} · ${esc(j.status || "")}<br>${j.rounds} rounds${j.complexity ? " · " + esc(j.complexity) : ""}${j.design ? " · design" : ""}<hr style="border:0;border-top:1px solid #ffffff30;margin:5px 0">` +
+    const hit = el("rect", {x: cx - slot / 2, y: T, width: slot, height: ph, class: "hit", tabindex: 0, "aria-label": `${code(j)} ${nameOf(j)}, ${usd(j.cost)}`}, s);
+    hover(hit, () => `<b>${esc(code(j))} ${esc(nameOf(j))}</b><br>${esc(j.repo || "")} · v${esc(j.version || "?")} · ${esc(j.status || "")}<br>${j.rounds} rounds${j.complexity ? " · " + esc(j.complexity) : ""}${j.design ? " · design" : ""}<hr style="border:0;border-top:1px solid #ffffff30;margin:5px 0">` +
       PH.filter(q => p[q[0]] > 0).map(q => row(q[1], usd(p[q[0]]), PC[q[0]])).join("") + row("Total", `<b>${usd(j.cost)}</b>`));
     const pick = () => { jobSel = j.id; render(); $("#job").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"}); };
     hit.addEventListener("click", pick);
@@ -129,7 +130,7 @@ function jobsChart() {
   });
   const tb = $("#tJobs");
   tb.innerHTML = `<table><thead><tr><th>Job</th><th>Repo</th><th>Version</th><th>Status</th><th class="n">Rounds</th><th>Complexity</th>${PH.map(q => `<th class="n">${esc(q[1])}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>` +
-    js.map(j => { const p = phasesOf(j); return `<tr><td class="num">${esc(j.id)} ${esc(j.slug)}</td><td>${esc(j.repo || "")}</td><td class="num">${esc(j.version || "")}</td><td>${esc(j.status || "")}</td><td class="n">${j.rounds}</td><td>${esc(j.complexity || "")}</td>${PH.map(q => `<td class="n">${p[q[0]] ? usd(p[q[0]]) : ""}</td>`).join("")}<td class="n"><b>${usd(j.cost)}</b></td></tr>`; }).join("") + "</tbody></table>";
+    js.map(j => { const p = phasesOf(j); return `<tr><td><b>${esc(code(j))}</b> ${esc(nameOf(j))}</td><td>${esc(j.repo || "")}</td><td class="num">${esc(j.version || "")}</td><td>${esc(j.status || "")}</td><td class="n">${j.rounds}</td><td>${esc(j.complexity || "")}</td>${PH.map(q => `<td class="n">${p[q[0]] ? usd(p[q[0]]) : ""}</td>`).join("")}<td class="n"><b>${usd(j.cost)}</b></td></tr>`; }).join("") + "</tbody></table>";
 }
 
 /* ---- charts B: per version ---- */
@@ -185,7 +186,7 @@ function ctxChart() {
     el("line", {x1: x(mf), x2: x(mp), y1: cy, y2: cy, stroke: col, "stroke-width": 2}, s);
     L2.forEach(r => {
       const d = el("circle", {cx: x(r.ctx_peak), cy, r: 4, fill: col, stroke: "var(--placard)", "stroke-width": 1.5, opacity: .85}, s);
-      hover(d, () => `<b>${esc(a)} · job ${esc(r.job || "?")}${r.round ? " · round " + r.round : ""}</b>` + row("Model", esc(r.model || "")) + row("Version", "v" + esc(r.version || "?")) + row("Turns", r.turns) + row("Start", kt(r.ctx_first)) + row("Peak", kt(r.ctx_peak)) + row("Cost", usd(r.cost)));
+      hover(d, () => `<b>${esc(a)} · ${esc(M.jobs[r.job] ? code(M.jobs[r.job]) : r.job || "?")}${r.round ? " · round " + r.round : ""}</b>` + row("Model", esc(r.model || "")) + row("Version", "v" + esc(r.version || "?")) + row("Turns", r.turns) + row("Start", kt(r.ctx_first)) + row("Peak", kt(r.ctx_peak)) + row("Cost", usd(r.cost)));
     });
     el("circle", {cx: x(mf), cy, r: 5, fill: "var(--placard)", stroke: "var(--ink)", "stroke-width": 2}, s);
     el("rect", {x: x(mp) - 1, y: cy - 8, width: 2, height: 16, fill: "var(--ink)"}, s);
@@ -217,7 +218,7 @@ function jobView() {
   const all = jobsAll();
   if (!jobSel || !M.jobs[jobSel]) jobSel = all.length ? all[all.length - 1].id : null;
   choice($("#jobsel"), {label: "Job to show", select: true, value: jobSel, onChange: v => { jobSel = v; render(); },
-    options: [...all].reverse().map(j => ({value: j.id, text: `${j.id} · ${j.slug}`, note: "v" + (j.version || "?")}))});
+    options: [...all].reverse().map(j => ({value: j.id, text: `${code(j)} ${nameOf(j)}`, note: "v" + (j.version || "?")}))});
   const j = M.jobs[jobSel], host = $("#cJob");
   if (!j) { host.innerHTML = ""; $("#jFacts").innerHTML = ""; $("#jFlow").innerHTML = ""; return; }
   const rs = Object.values(M.runs).filter(r => r.job === j.id && r.turns > 0 && r.start).sort((a, b) => a.start.localeCompare(b.start));
@@ -227,7 +228,7 @@ function jobView() {
   tabs();
   if (view === "path") { flow(j, rs); return; }
   const W = width(host), rh = 34, L = 210, SP = Math.min(220, W * .22), R = 130, TOP = 18, H = rs.length * rh + 30 + TOP;
-  const s = svg(host, W, H, `Agent runs of job ${j.id}`);
+  const s = svg(host, W, H, `Agent runs of ${code(j)} ${nameOf(j)}`);
   if (!rs.length) { text(s, 0, 20, "No agent runs recorded."); return; }
   // Time axis with idle stretches squeezed: a gap longer than GAP between runs is drawn as GAP, with a break mark.
   const GAP = 10 * 6e4, iv = rs.map(r => [+new Date(r.start), +new Date(r.end || r.start)]).sort((x, y) => x[0] - y[0]);
@@ -367,8 +368,10 @@ function render() {
 
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 120); });
 
-getJSON("/metrics.json").then(d => {
-  M = d; $("#main").hidden = false;
+Promise.all([getJSON("/metrics.json"), getJSON("/board.json").catch(() => ({}))]).then(([d, b]) => {
+  M = d;
+  /* metrics.json keeps what a job was called when it was measured; the board has its kind and name now */
+  for (const j of b.jobs || []) if (M.jobs[j.id]) Object.assign(M.jobs[j.id], {kind: j.kind, name: j.name}); $("#main").hidden = false;
   if (ver !== "all" && !versions().includes(ver)) ver = "all";
   render();
 }).catch(() => { $("#none").hidden = false; });

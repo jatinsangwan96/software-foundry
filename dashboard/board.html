@@ -32,8 +32,12 @@
  <div class="edge r"><button type="button" class="nav" id="next" aria-label="Scroll bays right">&rsaquo;</button></div>
 </div>
 <dialog id="reader" aria-labelledby="rtitle">
- <header class="rh"><h2 id="rtitle"></h2><code id="rses" title="Run this in a terminal to open the session"></code><button type="button" id="rclose">Close</button></header>
- <div class="rb"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
+ <header class="rh"><h2 id="rtitle"></h2><span id="rcode"></span><code id="rses" title="Run this in a terminal to open the session"></code><button type="button" id="rclose">Close</button></header>
+ <div id="rbody">
+  <div class="tracks"><div id="rgrid"></div></div>
+  <div class="log"><div id="rfacts"></div><div><div id="rlog"></div>
+   <div id="rfile" hidden><div class="fh"><button type="button" id="rback">Back to history</button><b id="rname"></b></div><pre id="rtext" tabindex="0"></pre></div></div></div>
+ </div>
 </dialog>
 </body>
 </html>

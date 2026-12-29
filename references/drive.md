@@ -13,7 +13,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **research** → dispatch `foundry:foundry-researcher` → `research.md` → **spec**.
 
-**spec** → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. Otherwise go to **plan**.
+**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. Otherwise go to **plan**.
 
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
@@ -22,7 +22,8 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 - Run any interactive skill mapped to `spec` or `design` here, in the user's session.
 - AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
 - **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.
-- **Approve**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
+- **Approve, kind `design` or `question`**: nothing is built, so the job ends here. Copy `spec.md` (and `design.md`, if any) to the plans folder as below, set the status to **done**, and offer in one line to start what follows from it: a job from the approved design, or a backlog line for each finding.
+- **Approve, any other kind**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version` and `base` from the spec. Create the worktree (git-safety § checkouts). Then go to **build**, round 1.
 
 **build** → `mkdir J/round-N`. Dispatch a fresh builder with the model from loop.md § Agent prompts, Builder model, and record it (`--chip N builder=<model>`). Never resume an earlier round's builder (loop.md § Rounds). If `build.md` has `## Blocked`, go to **escalated**. Otherwise go to **verify**.
 

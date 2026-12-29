@@ -44,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True  # leave no __pycache__ in the plugin
 import backlog  # noqa: E402
+import board  # noqa: E402
 import repos  # noqa: E402
 
 PORT = 48484
@@ -200,7 +201,7 @@ def view(sessions):
         if known:
             row["session"] = s["session"]
         if job:
-            row.update(status="job", job=job.get("id"))
+            row.update(status="job", job=board.code(job))
         elif closed:
             row.update(status="closed", error=i["after"][len(" → closed: "):])
         elif s and not s.get("error") and (not s.get("session") or running(s, live)):
@@ -449,6 +450,11 @@ def cmd_start(port):
         end(port)
         if health(port) is not None:
             sys.exit("serve.py: port %d is held by something /foundry:board did not start; it was left alone" % port)
+    if os.path.exists(os.path.join(backlog.home(), "board.json")):
+        try:
+            board.sync()  # entries written by an older version may miss what these pages show
+        except SystemExit:
+            pass
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", str(port)], cwd=backlog.home(), env=clean_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with open(pid_file(port), "w") as f:
