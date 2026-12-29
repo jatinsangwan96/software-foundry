@@ -25,8 +25,10 @@ H = os.path.expanduser(os.environ.get("FOUNDRY_HOME", "~/.claude/foundry"))
 CLAUDE = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude"))
 OUT = os.path.join(H, "metrics.json")
 SCHEMA = 1
+PARSER = 2  # bump when parsing changes: logs still on disk are read again, records of deleted ones stay
 
 # $ per million tokens: input, cache write (5 min), cache write (1 hour), cache read, output.
+# Cache reads are each model's own published price, not one fixed fraction of input.
 PRICES = {
     "fable": (8.0, 10.0, 16.0, 0.20, 40.0),
     "opus": (4.0, 5.0, 8.0, 0.20, 20.0),
@@ -41,7 +43,7 @@ SERIES = 48  # points kept of each run's context curve
 
 JOB_RE = re.compile(r"jobs/(\d{3})-([a-z0-9][a-z0-9-]*)")
 ROUND_RE = re.compile(r"^Round: (\d+)", re.M)
-VERSION_RE = re.compile(r"foundry/(\d+\.\d+\.\d+)/skills/")
+VERSION_RE = re.compile(r"^Base directory for this skill: \S*/foundry/(\d+\.\d+\.\d+)/skills/")
 
 
 def family(model):
@@ -93,17 +95,19 @@ def parse_log(path, want_versions=False):
             except ValueError:
                 continue
             ts = d.get("timestamp")
-            if want_versions and "foundry/" in line:
-                versions.extend((ts or "", v) for v in VERSION_RE.findall(line))
             t = d.get("type")
             m = d.get("message") if isinstance(d.get("message"), dict) else {}
             if t == "user":
                 if d.get("isCompactSummary"):
                     compactions += 1
-                if first_prompt is None and not d.get("isMeta"):
-                    tx = text_of(m)
-                    if tx:
-                        first_prompt = tx
+                tx = text_of(m)
+                if first_prompt is None and not d.get("isMeta") and tx:
+                    first_prompt = tx
+                # A skill load is the only marker of the plugin version; reminders that quote old paths are not.
+                if want_versions and ts and not d.get("isCompactSummary"):
+                    g = VERSION_RE.match(tx)
+                    if g:
+                        versions.append((ts, g.group(1)))
                 for b in m.get("content") if isinstance(m.get("content"), list) else []:
                     if isinstance(b, dict) and b.get("type") == "tool_result":
                         result_kb[pending.get(b.get("tool_use_id"), "?")] += len(json.dumps(b.get("content"))) / 1024
@@ -170,6 +174,7 @@ def collect():
     runs = dict(prev.get("runs", {}))
     sessions = dict(prev.get("sessions", {}))
     jobs = dict(prev.get("jobs", {}))
+    fresh = prev.get("parser") == PARSER
     present = set()
     session_files = {}
 
@@ -190,7 +195,7 @@ def collect():
         key = sid + "/" + os.path.basename(log)[: -len(".jsonl")]
         present.add(key)
         session_files[sid] = sdir + ".jsonl"
-        if key in runs and runs[key].get("src_stamp") == stamp(log):
+        if fresh and key in runs and runs[key].get("src_stamp") == stamp(log):
             continue
         stats, prompt, _ = parse_log(log)
         desc = info.get("description", "")
@@ -210,10 +215,10 @@ def collect():
     for sid, log in session_files.items():
         if not os.path.exists(log):
             continue
-        if sid in sessions and sessions[sid].get("src_stamp") == stamp(log):
+        if fresh and sid in sessions and sessions[sid].get("src_stamp") == stamp(log):
             continue
         stats, _, versions = parse_log(log, want_versions=True)
-        versions.sort()
+        versions.sort(key=lambda tv: tv[0])  # by time only; equal times keep file order
         sessions[sid] = dict(stats, project=os.path.basename(os.path.dirname(log)),
                              versions=[[t, v] for t, v in versions], src_stamp=stamp(log))
     for sid, s in sessions.items():
@@ -256,7 +261,8 @@ def collect():
                     if line.startswith("## "):
                         break
                     if line.lower().startswith("complexity:"):
-                        complexity = line.split(":", 1)[1].strip().split()[0].strip("()").lower()
+                        words = line.split(":", 1)[1].split()
+                        complexity = words[0].strip("()").lower() if words else None
         except OSError:
             pass
         rounds = jj.get("rounds") or []
@@ -288,7 +294,7 @@ def collect():
         job["runs"] = sum(1 for r in runs.values() if r["job"] == jid)
 
     record = {
-        "schema": SCHEMA,
+        "schema": SCHEMA, "parser": PARSER,
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prices": {k: dict(zip(("input", "cache_write_5m", "cache_write_1h", "cache_read", "output"), v))
                    for k, v in PRICES.items()},
