@@ -42,6 +42,15 @@ To override a stage's model for one repo, use the config's `models` block (`buil
 
 **Keeping token use down.** The commands themselves run on Sonnet: the orchestrator's work is mechanical, and its context is re-read on every turn. Each round starts a fresh builder instead of resuming the last one, whose cache has expired by then. Agents that don't need a browser run with a short tool list and no MCP servers; your `CLAUDE.md` files and the repo's still load in every agent. Every job's state lives in its folder, so start each new job in a fresh session (or after `/clear`); `/foundry:status <id>` picks up any job from any session.
 
+**Measuring it.** `/foundry:metrics` reads Claude Code's session logs, which hold every agent run's tokens turn by turn, and keeps what it finds in `~/.claude/foundry/metrics.json`. Claude Code deletes old logs after about a month; the record keeps their runs, so the history only grows. Foundry refreshes it when a job closes. The page at `http://127.0.0.1:48484/metrics.html` shows:
+- cost per job, split by phase and grouped by plugin version;
+- the median job and each phase's share in every version;
+- each agent's starting and peak context;
+- one job at a time, in two tabs: **Path**, a map of numbered steps from intake to its last status with agents that ran at the same time framed together, round markers, your stops and each review's verdict; and **Timeline**, the same runs on a time axis, each with its round, model and context curve;
+- the orchestrator sessions.
+
+Cost is an estimate at API list prices, the same for every version, so versions compare fairly; it is not what a subscription bills.
+
 ## Commands
 
 | Command | Does |
@@ -57,11 +66,12 @@ To override a stage's model for one repo, use the config's `models` block (`buil
 | `/foundry:abandon <id>` | Stops a job and runs its retro |
 | `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
 | `/foundry:board` | Opens the local board at `http://127.0.0.1:48484` |
+| `/foundry:metrics` | Collects token, cost and context measurements and opens the metrics page beside the board |
 
 ## What foundry writes where
 
 - **Your repo:** the job's code, plus any rule edits you approved from the retro, all through the job's PR. Also `.claude/foundry/config.json`, which stays out of git. No plan files, no lessons folders and no settings entries.
-- **`~/.claude/foundry/`:** `board.json`, `backlog.md`, `jobs/`, `worktrees/`, `repos/<repo>/plans/` and `lessons/<agent>.md`.
+- **`~/.claude/foundry/`:** `board.json`, `metrics.json`, `backlog.md`, `jobs/`, `worktrees/`, `repos/<repo>/plans/` and `lessons/<agent>.md`.
 - **`~/.claude/rules/working-style.md`:** lessons about how you like to work, loaded in every repo.
 
 ## Safety
@@ -77,6 +87,9 @@ agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
                                preview, review jobs, intake/backlog, notify/slack
 dashboard/index.html           the board
+dashboard/metrics.html         the metrics page
+scripts/board.py               the one writer of job.json and board.json
+scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
 
 ## Roadmap
