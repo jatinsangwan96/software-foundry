@@ -26,7 +26,7 @@ Prefer `merge`: it lets parts be built side by side. What the parts share (names
 
 Before it, run `parts.py check J`. Problems in the plan go back to the spec-writer. What it says cannot run here is shown to the user with the plan: adding `local` to that repo's config first lets it be tried before anything merges. Unknowns are settled here, and a changed contract is written by the spec-writer; a repo that is not set up is the user's to settle (run `/foundry:init` there, or leave that part out).
 
-Ask once, for everything: show each part (repo, what it delivers, version, branch, needs), the contracts and the one design. **Approve**: copy `spec.md` into `H/repos/<repo>/plans/` for each repo, run `parts.py create J`, then `parts.py next J`. The status is then `parts`, and this session is done: print each part with its `claude attach` command. **Change something** works as for any job.
+Ask once, for everything: show each part (repo, what it delivers, version, branch, needs), the contracts and the one design. **Approve**: copy `spec.md` into `H/repos/<repo>/plans/` for each repo, run `parts.py create J`, then `parts.py next J`. When it is a plan that changed: a part `create` calls `no longer in the plan` has work in it, so abandon it with the user's yes before `next`; one it calls `changed after it started` goes through § Sending a part back. The status is then `parts`, and this session is done: print each part with its `claude attach` command. **Change something** works as for any job.
 
 ## Statuses
 
@@ -52,13 +52,13 @@ A part: `queued` → `build` → `verify` → `review` → `approve` → `built`
 
 When a part has new work (a contract change, the whole check, a human review), write what is wanted in its `round-N+1/` folder, then:
 `board.py set <part> status=build round=<N+1> rework_rounds=0 waiting_on=null wait=null`, `parts.py send <part>`, `parts.py next J --here`.
-It runs in its own session, inside its repo, because that is where the repo's rules and skills load. Never build a part from another part's session.
+It runs in its own session, inside its repo, because that is where the repo's rules and skills load. Never build a part from another part's session. When `next` says the part is this session's own, go on with it here. When it says the part goes on in an open session, give the user that `claude attach` command: that session has stopped and needs a word.
 
 ## The local set
 
 The parts run together on this machine, each from its worktree, pointed at each other. Nothing is published or deployed for it. How a repo runs is its own business, in its config under `local` (config-schema.md § local); foundry knows no commands, switches or variables of any repo.
 
-- `local.py up <part> --wait 540`: the part and what it needs for `build`. `local.py up J --wait 540`: every part. It prints each part's address, and under `missing` those that could not run, with the reason.
+- `local.py up <part> --wait 300`: the part and what it needs for `build`. `local.py up J --wait 300`: every part. Give the Bash call its full ten minutes (`timeout: 600000`); on exit code 5 it is still starting, so run the same command again. It prints each part's address, and under `missing` those that could not run, with the reason.
 - One set runs at a time. Exit code 4 means it is taken, or that a part this one is built against is being changed: run the command again, up to three times, then go on with `Preview: none: <what it said>`.
 - Exit code 1: something did not start. Read the end of the log it names and treat it as a verify FAIL when the part's own code is the cause; otherwise tell the user. Never copy a log into a job file or a message: it may hold secrets.
 - `local.py down <the same job>` where preview.md says to stop the preview: after a verify FAIL, after the last reviewer, before the gate, and when the job ends.
@@ -67,22 +67,24 @@ The parts run together on this machine, each from its worktree, pointed at each 
 
 ## The whole check
 
-1. `local.py up J --wait 540`.
+1. `local.py up J --wait 300`, as in § The local set.
 2. Dispatch `foundry:foundry-verifier` for the job (loop.md § Agent prompts) with `Worktree: none (several repos)`, no gate, one `Preview:` line per part (`Preview: <key> <url>`), and every `missing` part with its reason. It checks the criteria in the job's `spec.md` and writes `J/round-N/verify.md`.
 3. `local.py down J`.
 4. **PASS**: `parts.py checked J`, then **landing**. A criterion marked "on dev only" is not a failure: it is kept for § Landing, step 4.
-5. **FAIL**: each failure names the part at fault. Log `failed-round`, write each part's failures into its `round-N+1/whole.md` and send it back (§ Sending a part back); the job returns to **parts**. After a second FAIL, go to **escalated** and show the user the failures: **Send them back again** / **Go on as it is** (log `overrule`) / **Abandon**.
+5. **FAIL**: each failure names the part at fault. Log `failed-round`, write each part's failures into its `round-N+1/whole.md` and send it back (§ Sending a part back), after setting the job to **parts**: `parts.py next` starts nothing while the job is at a stop. After a second FAIL, go to **escalated** and show the user the failures: **Send them back again** / **Go on as it is** (log `overrule`) / **Abandon**.
 
 ## Landing
 
 `/foundry:status <job>` does this, in one place. Run `parts.py state J` and take what it says each part may do, in order:
 
 1. **can open its pull request** → drive.md § pr, first entry, for that part, from its `repo_path` and config. Before the push: `local.py unlink <part>` and `local.py clean <part>`; when it reports a local path in a commit, do not push, and send the part back.
-2. **Waits for the published …** → nothing, until that part has landed. Then the part must take the published version: write `round-N+1/rework.md` ("Use the published <package> <version> in place of the linked copy. Change only the manifest and the lockfile."), and send it back. In that round, when the diff since the last approved commit touches only the manifest and the lockfile, verify is enough: skip the reviewers and the approver and set it to **built**. Then `parts.py checked J <part>`.
+2. **Waits for the published …** → nothing, until that part has landed. **Must take the published …** → `local.py unlink <part>`, then write `round-N+1/rework.md` ("Use the published <package> <version> in place of the linked copy. Change only the manifest and the lockfile."), and send it back. In that round, when the diff since the last approved commit touches only the manifest and the lockfile, verify is enough: skip the reviewers and the approver and set it to **built**. Then `parts.py took <part>`, once its manifest names the published version: only after that may its pull request open.
 3. **can merge**, with a fresh approval and green checks (git-safety § Merging) → one question for both steps: **Merge and put it on dev** (or, with nothing to publish or deploy, **Merge**) / **Not yet**. Production is never part of this question. After the merge:
    - a package: publish as `config.publish` says, and wait until `config.publish.check` succeeds;
    - a service: `config.deploy.dev`, followed to its end (drive.md § deploy-dev);
    - neither configured: say what the user has to do, and ask when it is done, unless merging alone puts it there.
+
+   A **hotfix** goes to production, so dev does not count: ask only **Merge** / **Not yet**, then ask for its production deploy as a question of its own (drive.md § deploy-prod), and it has landed only once that has succeeded. A part that needs it waits until then.
 
    Only then `board.py set <part> landed=true`, with the status drive.md gives. If publishing or deploying fails, it has not landed: say so, and nothing that needs it goes on.
 
@@ -93,4 +95,4 @@ The parts run together on this machine, each from its worktree, pointed at each 
 
 - A part is stuck: only the parts that need it wait. The others go on.
 - A part is dropped (`/foundry:abandon <job> <key>`): the job goes back to **plan** when another needs it. Nothing already merged is undone without the user.
-- A session ended half-way: `/foundry:status <job>` or `<part>` goes on from the job files. Before driving a part, check `parts.py state J --json`: if its `session` is still running, say so and give its `claude attach` command instead.
+- A session ended half-way: `/foundry:status <job>` or `<part>` goes on from the job files. Before driving a part, look at the `session` in its `job.json`. When `$CLAUDE_CODE_SESSION_ID` begins with it, that is this session: go on. Otherwise, when `claude agents --json --all` shows it neither done, failed nor stopped, say so and give its `claude attach` command instead.

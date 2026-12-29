@@ -85,7 +85,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 `kind` is what the job is, by how it ends: `feature`, `bug`, `upkeep`, `review`, `design` or `question` (skills/new § 1). With the number it makes the job's **code**, such as `F-7`, which people see and type; the number never changes. `type` only says how it runs: from which branch, or as a review. `name` is the short name people see; `title` is the longer one.
 
-`children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `repo` is `null` for a job with parts, and until the plan has decided it. A part made from a plan also has `part` (its key), `needs` (`[{"part": "<job id>", "for": "build"|"merge"}]`), `session` (the Claude session started for it), and `landed` once it is merged and published or on dev. `links` lists related jobs that stand on their own.
+`children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `repo` is `null` for a job with parts, and until the plan has decided it. A part made from a plan also has `part` (its key), `needs` (`[{"part": "<job id>", "for": "build"|"merge"}]`), `session` (the Claude session started for it), `landed` once it is merged and published or on dev (a hotfix: in production), and `took`, the packages whose published version it was rebuilt on. `links` lists related jobs that stand on their own.
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 

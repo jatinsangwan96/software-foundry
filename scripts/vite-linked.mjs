@@ -10,7 +10,8 @@ import {pathToFileURL} from "node:url";
 
 const {root, cache, packages} = JSON.parse(process.env.FOUNDRY_LINKED);
 const need = createRequire(path.join(root, "package.json"));
-const vite = await import(pathToFileURL(need.resolve("vite")).href);
+const loaded = await import(pathToFileURL(need.resolve("vite")).href);
+const vite = loaded.loadConfigFromFile ? loaded : loaded.default; /* Vite 5 resolves to its CommonJS entry */
 const names = Object.keys(packages);
 const peers = names.flatMap(n => {
   try { return Object.keys(JSON.parse(fs.readFileSync(path.join(root, "node_modules", n, "package.json"), "utf8")).peerDependencies || {}); } catch { return []; }

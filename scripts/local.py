@@ -11,14 +11,16 @@
   local.py clean <part>                exit code 1 when a commit of this part depends on a local path
   local.py show                        what is running now
 
-Exit code 4: another job's set is running (one at a time on this machine), or a part this one is built
-against is being changed. --wait tries again for that long first. Exit code 1: something did not start;
-the message names its log. Logs are in ~/.claude/foundry/local/, which no page serves.
+Exit code 5: still starting after nine minutes; run the same command again to go on waiting. The set
+starts in a process of its own, so a command that is cut off costs nothing. Exit code 4: another job's
+set is running (one at a time on this machine), or a part this one is built against is being changed.
+--wait tries again for that long first. Exit code 1: something did not start; the message names its log. Logs are in ~/.claude/foundry/local/, which no page serves.
 
 How each repo runs is in its config, under "local" (config-schema.md § local).
 """
 import contextlib
 import fcntl
+import io
 import json
 import os
 import re
@@ -41,6 +43,7 @@ import repos  # noqa: E402
 import sessions  # noqa: E402
 
 PORTS = range(4200, 4300)
+PATIENCE = 540  # seconds one up waits: a command in a session may take ten minutes
 
 
 class Failed(Exception):
@@ -246,6 +249,26 @@ def shell(job, what, command, env, log):
         raise Failed("%s: its %s failed; see %s" % (job["part"], what, log))
 
 
+def built_from(job):
+    p = subprocess.run(["git", "-C", tree(job), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return p.stdout.strip()
+
+
+def build(job, local, env):
+    shell(job, "build", fill(local["build"], {"worktree": tree(job)}, True), env, log_file(job, "build"))
+    with open(os.path.join(root(), job["id"], "built"), "w") as f:
+        f.write(built_from(job))
+
+
+def stale(job, local):
+    """Whether what it built is missing, or older than its last commit."""
+    try:
+        with open(os.path.join(root(), job["id"], "built")) as f:
+            return f.read() != built_from(job) or not os.path.isdir(os.path.join(tree(job), local.get("output") or ""))
+    except OSError:
+        return True
+
+
 def log_file(job, name):
     d = os.path.join(root(), job["id"])
     os.makedirs(d, mode=0o700, exist_ok=True)
@@ -315,7 +338,10 @@ def answers(url, strict):
 
 def fresh(folder, since):
     """The package was built after we asked, and has been quiet for two seconds."""
-    times = [os.stat(os.path.join(d, n)).st_mtime for d, _, ns in os.walk(folder) for n in ns if not os.path.islink(os.path.join(d, n))]
+    try:
+        times = [os.lstat(os.path.join(d, n)).st_mtime for d, _, ns in os.walk(folder) for n in ns]
+    except FileNotFoundError:  # it is being written right now
+        return False
     return bool(times) and max(times) >= since and time.time() - max(times) > 2
 
 
@@ -330,7 +356,7 @@ def run(state, job, chosen, urls, taken):
     env = environment(local, {**values, "port": "", **{h["name"] + ".port": "" for h in local.get("helpers") or []}})
     linked = prepare(job, chosen)
     if local.get("build"):
-        shell(job, "build", fill(local["build"], values, True), env, log_file(job, "build"))
+        build(job, local, env)
     if local.get("output"):  # a package: others link it
         if local.get("run"):
             since = int(time.time())
@@ -388,7 +414,7 @@ def up(job_dir, job):
     return state, chosen
 
 
-def cmd_up(args):
+def bring_up(args):
     wait = 0
     if "--wait" in args:
         i = args.index("--wait")
@@ -425,9 +451,63 @@ def cmd_up(args):
     print(json.dumps({"parts": state["parts"], "missing": state["missing"]}, indent=2, ensure_ascii=False))
 
 
+def note(job, name):
+    d = os.path.join(root(), job["id"])
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, name + ".json")
+
+
+def working(job):
+    w = repos.read(note(job, "up"))
+    return w if w.get("pid") and born(w["pid"]) == w.get("born") else None
+
+
+def cmd_up(args):
+    """Have bring_up run in a process of its own, and wait for what it says."""
+    _, job = parts.load(args[0])
+    result = note(job, "result")
+    with lock():
+        if not working(job) and not os.path.exists(result):
+            p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_up", *args], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            board.write_json(note(job, "up"), {"pid": p.pid, "born": born(p.pid)})
+    end = time.time() + PATIENCE
+    while not os.path.exists(result) and working(job) and time.time() < end:
+        time.sleep(0.2)
+    if working(job) and not os.path.exists(result):
+        parts.die("still starting; run this again to go on waiting", 5)
+    r = repos.read(result)
+    remove(result)
+    if not r:
+        parts.die("it ended without a word; see the logs in " + os.path.join(root(), job["id"]), 1)
+    if r["code"]:
+        sys.stderr.write(r["said"])
+        sys.exit(r["code"])
+    print(r["said"], end="")
+
+
+def cmd_worker(args):
+    _, job = parts.load(args[0])
+    said, code = io.StringIO(), 1
+    try:
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            bring_up(args)
+        code = 0
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1
+    except Exception as e:
+        said.write("local.py: %s: %s\n" % (type(e).__name__, e))
+    if code != 143:  # stopped by down, which wants no answer
+        board.write_json(note(job, "result"), {"code": code, "said": said.getvalue()})
+
+
 def cmd_down(args):
     _, job = parts.load(args[0])
     with lock():
+        w = working(job)
+        if w:  # still starting: it stops what it has started
+            stop([w])
+        remove(note(job, "result"))
         state = repos.read(state_file())
         if state.get("job") != job["id"]:
             print("this job has no set running")
@@ -445,9 +525,9 @@ def cmd_link(args):
     found = links(job, chosen)
     for package, j in found.items():
         local = config(j)
-        if local.get("build") and not os.path.isdir(os.path.join(tree(j), local.get("output") or "")):
+        if local.get("build") and stale(j, local):
             try:
-                shell(j, "build", fill(local["build"], {"worktree": tree(j)}, True), environment(local, {"worktree": tree(j)}), log_file(j, "build"))
+                build(j, local, environment(local, {"worktree": tree(j)}))
             except Failed as e:
                 parts.die(str(e), 1)
     try:
@@ -482,12 +562,12 @@ def cmd_show(args):
 
 
 def main(argv):
-    cmds = {"up": cmd_up, "down": cmd_down, "link": cmd_link, "unlink": cmd_unlink, "clean": cmd_clean, "show": cmd_show}
+    cmds = {"up": cmd_up, "down": cmd_down, "link": cmd_link, "unlink": cmd_unlink, "clean": cmd_clean, "show": cmd_show, "_up": cmd_worker}
     cmd = cmds.get(argv[1] if len(argv) > 1 else "")
     if not cmd or (len(argv) < 3) != (cmd is cmd_show):
         print(__doc__.strip())
         sys.exit(0 if argv[1:] in ([], ["-h"], ["--help"]) else 2)
-    signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))
     cmd(argv[2:])
 
 

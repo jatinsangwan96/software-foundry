@@ -493,6 +493,7 @@ def cmd_sync(args):
 def part_of(text, jobs):
     m = re.match(r"^(?:[a-z]-?)?0*(\d+)[ /]+([\w.-]+)$", text)
     kids = [x for x in jobs if m and x[1].get("parent") == "%03d" % int(m.group(1))]
+    kids = [x for x in kids if x[1].get("status") != "abandoned"] or kids
     return [x for x in kids if x[1].get("part") == m.group(2)] or [x for x in kids if str(x[1].get("repo")).lower() == m.group(2)]
 
 

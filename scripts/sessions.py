@@ -37,23 +37,33 @@ def live():
 def running(s, known):
     """Whether a recorded session, {session, at}, is still at work or waiting on the user."""
     age = time.time() - s["at"]
-    if age < SETTLE:
-        return True
-    if known is None:
+    if known is None or not s["session"]:  # no answer, or Claude did not say which session it started
         return age < BLIND
     a = known.get(s["session"])
-    return bool(a) and a.get("state") not in ("done", "failed", "stopped")
+    return a.get("state") not in ("done", "failed", "stopped") if a else age < SETTLE
+
+
+def mine(s):
+    """Whether a recorded session is the one this command runs in."""
+    return bool(s.get("session")) and os.environ.get("CLAUDE_CODE_SESSION_ID", "").startswith(s["session"])
+
+
+def stop(sid):
+    try:
+        return subprocess.run([claude(), "stop", sid], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=clean_env()).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def launch(prompt, cwd):
-    """Start a session in a folder. (error, None) or (None, session id)."""
+    """Start a session in a folder. (None, its id), or (error, None); the id is "" when it may have started."""
     try:
         p = subprocess.run([claude(), "--bg", prompt], cwd=cwd, env=clean_env(),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
         return "The claude command was not found.", None
     except subprocess.TimeoutExpired:
-        return "Claude did not answer in 60 seconds. It may still start.", None
+        return "Claude did not answer in 60 seconds. It may still start.", ""
     m = re.search(r"backgrounded\W+([0-9a-z]{6,})", p.stdout)
     if p.returncode or not m:
         said = (p.stderr or p.stdout).strip().splitlines()

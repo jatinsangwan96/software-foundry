@@ -9,6 +9,8 @@
                                 all parts are built it starts one for the whole check; with --here
                                 it only says so, because this session goes on with the job itself
   parts.py send <part>          this part has new work (a round-N file says what): next starts it
+  parts.py took <part>          it was rebuilt on the published version of what it had linked
+  parts.py stop <job>           stop the sessions of the job and its parts, but never this one
   parts.py state <job> [--json] each part: where it is, and what it may do or waits for
   parts.py checked <job> [<part>]
                                 record that the whole check passed on the parts' commits as they are
@@ -39,6 +41,7 @@ import sessions  # noqa: E402
 KEY = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 BUILT = {"built", "pr", "merge", "deploy-dev", "on-dev", "deploy-prod", "live", "live-awaiting-backmerge", "done"}
 AT_WORK = {"queued", "build", "verify", "review", "approve"}
+GOING = {"parts", "whole-check", "landing"}  # the job itself; in any other status its parts wait
 HEADER = ("Version", "Branch", "UI changes", "Summary")
 
 
@@ -190,19 +193,28 @@ def cmd_create(args):
     if job.get("part"):
         die("a part cannot have parts of its own")
     with lock():
-        have, known, ids = {j["part"]: (d, j) for d, j in children(job)}, repos.paths(), {}
+        have, known, ids = {j["part"]: (d, j) for d, j in children(job) if j["status"] != "abandoned"}, repos.paths(), {}
         for p in order:
             k = p["key"]
             needs = [{"part": ids[n["part"]], "for": n["for"]} for n in p.get("needs") or []]
             spec = spec_of(job_dir, p, order)
             if k in have:
                 d, child = have[k]
+                branch = head(spec, "Branch").split()[0]
+                if child["status"] != "queued" and child.get("branch") and branch != child["branch"]:
+                    print("%s %s keeps its branch %s: its work is there" % (board.code(child), k, child["branch"]))
+                    spec = re.sub(r"(?m)^Branch:.*$", lambda m: "Branch: " + child["branch"], spec, count=1)
+                if child.get("dropped"):
+                    put(d, dropped=None)
                 ids[k] = child["id"]
                 if child.get("needs") != needs:
                     put(d, needs=needs)
-                if read(os.path.join(d, "spec.md")) == spec:
+                was = read(os.path.join(d, "spec.md"))
+                if was == spec or child.get("landed"):
                     continue
-                if child["status"] != "queued":
+                # which parts it stands beside is worth knowing, but is no work for it
+                own = lambda t: re.sub(r"(?ms)^## The other parts of this job\n.*?(?=^## |\Z)", "", t).strip()
+                if child["status"] != "queued" and own(was) != own(spec):
                     print("changed after it started: %s %s, %s" % (board.code(child), k, d))
             else:
                 path = known[p["repo"]]
@@ -228,8 +240,14 @@ def cmd_create(args):
                         write(os.path.join(d, f), read(os.path.join(job_dir, f)))
             put(d, branch=head(spec, "Branch").split()[0], version=None if version == "none" else version)
         for k, (d, child) in have.items():
-            if k not in ids and child["status"] != "abandoned":
-                print("no longer in the plan: %s %s, %s" % (board.code(child), k, d))
+            if k in ids:
+                continue
+            if child["status"] == "queued" and not child.get("worktree"):
+                put(d, status="abandoned", wait=None)
+                print("dropped before it started: %s %s" % (board.code(child), k))
+            else:
+                put(d, dropped=True, start=None)
+                print("no longer in the plan, abandon it: %s %s, %s" % (board.code(child), k, d))
         put(job_dir, status="parts", waiting_on=None, wait=None, repo=None, repo_path=None, remote=None, base=None)
 
 
@@ -254,15 +272,17 @@ def rows(parent):
     checked, out = parent.get("checked") or {}, []
     for d, j in kids:
         needs = [(by[n["part"]], n["for"]) for n in j.get("needs") or [] if n["part"] in by]
-        dropped = [n for n, _ in needs if n["status"] == "abandoned"]
+        dropped = [n for n, _ in needs if n["status"] == "abandoned" or n.get("dropped")]
         unbuilt = [n for n, f in needs if f == "build" and n["status"] not in BUILT and n not in dropped]
         unlanded = [n for n, _ in needs if not n.get("landed") and n not in dropped]
         packages = [n for n in unlanded if linked(j, n)]
+        take = [n for n, _ in needs if n.get("landed") and linked(j, n) and n["id"] not in (j.get("took") or [])]
         now = git(j["worktree"], "rev-parse", "HEAD") if j.get("worktree") else ""
         r = {"dir": d, "id": j["id"], "code": board.code(j), "part": j["part"], "repo": j["repo"], "name": board.name(j), "status": j["status"],
-             "landed": bool(j.get("landed")), "session": j.get("session"),
-             "start": not dropped and (j["status"] == "queued" and not unbuilt or bool(j.get("start")) and j["status"] in AT_WORK),
-             "pull_request": not dropped and j["status"] == "built" and not packages,
+             "landed": bool(j.get("landed")), "session": j.get("session"), "dropped": bool(j.get("dropped")),
+             "start": parent.get("status") in GOING and not dropped and not j.get("dropped") and (j["status"] == "queued" and not unbuilt or bool(j.get("start")) and j["status"] in AT_WORK),
+             "pull_request": not dropped and not j.get("dropped") and j["status"] == "built" and not packages and not take,
+             "take": j["status"] == "built" and not packages and bool(take),
              "merge": not dropped and j["status"] in ("pr", "merge") and not unlanded,
              "changed": bool(now and checked.get(j["id"]) and checked[j["id"]] != now),
              "waits": ""}
@@ -273,6 +293,8 @@ def rows(parent):
             r["waits"] = said("Starts after", unbuilt)
         elif j["status"] == "built" and packages:
             r["waits"] = said("Waits for the published", packages)
+        elif r["take"]:
+            r["waits"] = said("Must take the published", take)
         elif j["status"] in ("built", "pr", "merge") and unlanded:
             r["waits"] = said("Merges after", unlanded)
         out.append(r)
@@ -288,6 +310,8 @@ def cmd_state(args):
         return
     for r in rs:
         may = [w for w, k in (("can start", "start"), ("can open its pull request", "pull_request"), ("can merge", "merge")) if r[k]]
+        if r["dropped"]:
+            may.append("no longer in the plan")
         if r["changed"]:
             may.append("changed since the whole check")
         print("%s %s (%s): %s%s" % (r["code"], r["part"], r["repo"], "landed" if r["landed"] else r["status"], "".join(", " + m for m in may) + (". " + r["waits"] if r["waits"] else "")))
@@ -295,7 +319,7 @@ def cmd_state(args):
 
 
 def whole(parent, rs):
-    going = [r for r in rs if r["status"] != "abandoned"]
+    going = [r for r in rs if r["status"] != "abandoned" and not r["dropped"]]
     if not going:
         return "no parts"
     if all(r["landed"] for r in going):
@@ -322,13 +346,15 @@ def limit():
 
 def busy(job, known):
     s = job.get("session")
-    return isinstance(s, dict) and bool(s.get("session")) and sessions.running(s, known)
+    return isinstance(s, dict) and sessions.running(s, known)
 
 
 def go(job_dir, job, cwd):
     error, sid = sessions.launch("/foundry:status " + board.code(job), cwd)
     if error:
         print("%s did not start. %s" % (board.code(job), error))
+        if sid is not None:  # it may be starting: do not start a second one over it
+            put(job_dir, session={"session": "", "at": time.time()})
         return False
     put(job_dir, session={"session": sid, "at": time.time()}, start=None)
     print("%s started: claude attach %s" % (board.code(job), sid))
@@ -346,8 +372,14 @@ def cmd_next(args):
         slots = limit() - sum(1 for _, j in board.every_job(board.home()) if j.get("part") and j.get("status") in AT_WORK and busy(j, known))
         for r in rs:
             d, j = kids[r["id"]]
-            wait = r["waits"] or None
-            if r["start"] and not busy(j, known):
+            wait, held = r["waits"] or None, r["start"] and busy(j, known)
+            if held and sessions.mine(j["session"]):
+                print("%s is this session's own: go on with it here" % r["code"])
+                put(d, start=None)
+            elif held:
+                wait = "Goes on in its open session: claude attach " + j["session"]["session"] if j["session"]["session"] else "Its session may still be starting"
+                print("%s: %s" % (r["code"], wait))
+            elif r["start"]:
                 if slots > 0 and go(d, j, os.path.expanduser(j["repo_path"])):
                     slots -= 1
                     wait = None
@@ -356,10 +388,12 @@ def cmd_next(args):
                 else:
                     wait = "Starts when another part is finished"
                     print("%s waits: %d parts are already at work" % (r["code"], limit()))
-            if j["status"] in ("queued", "built") and j.get("wait") != wait or (r["start"] and j.get("wait") != wait):
+            if j["status"] in ("queued", "built") and j.get("wait") != wait or (r["start"] and not (held and sessions.mine(j["session"])) and j.get("wait") != wait):
                 put(d, wait=wait)
         now = whole(parent, rs)
         print(now)
+        if parent["status"] not in GOING:
+            print("%s is at %s, so no part was started" % (board.code(parent), parent["status"]))
         if now == "all built" and parent["status"] == "parts" and not here and not busy(parent, known):
             failed = not go(job_dir, parent, board.home()) or failed
     if failed:
@@ -376,6 +410,24 @@ def cmd_send(args):
     print("%s will start with the next: parts.py next" % board.code(j))
 
 
+def cmd_took(args):
+    d, j = load(args[0])
+    parent = next((x for x in board.every_job(board.home()) if x[1]["id"] == j.get("parent")), None) or die("%s is not a part" % board.code(j))
+    by = {x["id"]: x for _, x in children(parent[1])}
+    ids = [n["part"] for n in j.get("needs") or [] if n["part"] in by and by[n["part"]].get("landed") and linked(j, by[n["part"]])]
+    put(d, took=ids)
+    cmd_checked([parent[0], d])
+
+
+def cmd_stop(args):
+    d, job = load(args[0])
+    known = sessions.live()
+    for _, j in [(d, job)] + children(job):
+        s = j.get("session")
+        if isinstance(s, dict) and s.get("session") and not sessions.mine(s) and sessions.running(s, known):
+            print("%s: %s" % (board.code(j), "session stopped" if sessions.stop(s["session"]) else "could not stop its session; run claude stop " + s["session"]))
+
+
 def cmd_checked(args):
     job_dir, parent = load(args[0])
     only = load(args[1])[1]["id"] if len(args) > 1 else None
@@ -390,7 +442,7 @@ def cmd_checked(args):
 
 def main(argv):
     cmds = {"check": (cmd_check, 1, 1), "create": (cmd_create, 1, 1), "next": (cmd_next, 1, 2), "send": (cmd_send, 1, 1),
-            "state": (cmd_state, 1, 2), "checked": (cmd_checked, 1, 2)}
+            "state": (cmd_state, 1, 2), "checked": (cmd_checked, 1, 2), "took": (cmd_took, 1, 1), "stop": (cmd_stop, 1, 1)}
     cmd, args = cmds.get(argv[1] if len(argv) > 1 else ""), argv[2:]
     if not cmd or not cmd[1] <= len(args) <= cmd[2] or not [a for a in args if not a.startswith("--")]:
         print(__doc__.strip())

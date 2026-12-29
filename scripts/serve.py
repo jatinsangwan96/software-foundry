@@ -235,6 +235,11 @@ def start(refs, sessions):
 
 
 def launch(ref, item, known):
+    m = re.search(r"github\.com/[\w.-]+/([\w.-]+)/pull/\d+", item["text"]) if item["type"] == "review" else None
+    if not item["repo"] and item["type"] == "review":  # it runs in the pull request's own repo
+        if not m:
+            return "It names no repo. Give the pull request's full address.", None
+        item = dict(item, repo=m.group(1))
     if not item["repo"]:  # the plan decides where it belongs
         return launch_session("/foundry:next " + ref, backlog.home())
     path = known.get(item["repo"])

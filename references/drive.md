@@ -51,7 +51,7 @@ A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and
 - If an approval is newer than the last commit and the required checks are green (`gh pr checks <n>`), go to **merge**. A part also needs `parts.py state` to say it can merge.
 - If CI failed: treat the failure log as a verify FAIL. Write `round-N+1/verify.md` with the failing job's output and go to **build**.
 
-**merge** (a stop) → `waiting_on: you`. Re-check approval freshness and CI right now. AskUserQuestion with the choices **Merge** / **Not yet**. On **Merge**, merge (git-safety § merging) and go to **deploy-dev** for a feature or **deploy-prod** for a hotfix. On **Not yet**, log `stop-no` and leave it. A part merges and goes on dev with one question (parts.md § Landing).
+**merge** (a stop) → `waiting_on: you`. Re-check approval freshness and CI right now. AskUserQuestion with the choices **Merge** / **Not yet**. On **Merge**, merge (git-safety § merging) and go to **deploy-dev** for a feature or **deploy-prod** for a hotfix. On **Not yet**, log `stop-no` and leave it. A part that is not a hotfix merges and goes on dev with one question (parts.md § Landing).
 
 **queued / built / parts / whole-check / landing** → parts.md § Statuses.
 
