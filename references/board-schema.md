@@ -30,7 +30,7 @@
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted
-    decision.md  retro.md
+    decision.md  retro.md  said-later.md   (what people added in the chat once work had started)
 ```
 
 `<repo>` is the origin remote's repository name, without the owner or `.git`. `<id>` is three digits, one more than the highest id in `board.json`. `<slug>` is kebab-case and at most five words.

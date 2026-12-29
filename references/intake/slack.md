@@ -16,4 +16,4 @@
 | `start`, `stop` | keeps it running from login on (launchd), or stops it |
 | `status` | whether it is connected, what waits, which repo hears which channels |
 
-After an update of foundry, run `start` again: it runs the version it was started from. The log is `~/.claude/foundry/listen-slack.log`; it holds no words and no tokens.
+After an update of foundry, run `start` again: it runs the version it was started from. It runs with the terminal's `CLAUDE_CONFIG_DIR` and proxy settings, but with no key or token from the environment: Claude must be signed in, and the Slack tokens in the Keychain. The log is `~/.claude/foundry/listen-slack.log`; it holds no words and no tokens.

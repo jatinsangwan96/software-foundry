@@ -47,6 +47,10 @@ CHECK = {"bot": "auth.test", "app": "apps.connections.open"}   # what each token
 LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
+TALK = 50                   # how much of a thread is read: how it began, and what was said last
+CLOSED = {"channel_not_found", "not_in_channel", "is_archived", "missing_scope", "access_denied"}   # reading back will never work there
+PASS_ON = ("PATH", "HOME", "LANG", "FOUNDRY_HOME", "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+           "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
 log = logging.getLogger("foundry")
 
 
@@ -58,10 +62,19 @@ def venv():
     return path("slack-venv", "bin", "python")
 
 
+def installed():
+    """Whether the library is there, at the version this foundry wants."""
+    try:
+        p = subprocess.run([venv(), "-c", "import slack_sdk.version as v; print(v.__version__)"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0 and "slack_sdk==%s " % p.stdout.strip() in LIBRARY
+
+
 # ---- tokens ----
 
-def token(kind):
-    t = os.environ.get("FOUNDRY_SLACK_%s_TOKEN" % kind.upper())
+def token(kind, saved=False):
+    t = None if saved else os.environ.get("FOUNDRY_SLACK_%s_TOKEN" % kind.upper())
     if not t and sys.platform == "darwin":
         t = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", kind, "-w"], capture_output=True, text=True).stdout.strip()
     return t or None
@@ -149,9 +162,9 @@ class Bot:
 
     def hear(self, e):
         """Write it down first; the work comes after Slack has been told."""
-        name = "%s-%s.json" % (e["channel"], e["ts"])
-        if re.fullmatch(r"[A-Z0-9]+-[0-9.]+\.json", name) and not os.path.exists(os.path.join(self.new, name)):
-            intake.write(os.path.join(self.new, name), json.dumps({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask")}))
+        name = "%s-%s%s.json" % (e["channel"], e["ts"], "-" + e["use"] if e.get("use") else "")
+        if re.fullmatch(r"[A-Z0-9]+-[0-9.]+(-[0-9.]+)?\.json", name) and not os.path.exists(os.path.join(self.new, name)):
+            intake.write(os.path.join(self.new, name), json.dumps({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask", "use")}))
         self.work.put(name)
 
     def on_request(self, client, req):
@@ -165,7 +178,7 @@ class Bot:
                 p = req.payload
                 m = p["message"]
                 self.hear({"channel": p["channel"]["id"], "ts": m["ts"], "thread_ts": m.get("thread_ts"), "user": m.get("user") or p["user"]["id"],
-                           "text": m.get("text"), "files": m.get("files"), "ask": p["user"]["id"]})
+                           "text": m.get("text"), "files": m.get("files"), "ask": p["user"]["id"], "use": str(p.get("action_ts") or time.time())})
         except Exception as x:  # not acknowledged: Slack sends it again
             log.error("an event could not be kept: %s", type(x).__name__)
             return
@@ -216,7 +229,14 @@ class Bot:
         before = []
         if e.get("thread_ts"):
             try:
-                said = self.web.conversations_replies(channel=e["channel"], ts=root, latest=e["ts"], limit=50)["messages"]
+                said, cursor = [], None
+                for _ in range(20):  # Slack gives the oldest first
+                    page = self.web.conversations_replies(channel=e["channel"], ts=root, latest=e["ts"], limit=200, cursor=cursor)
+                    said += page["messages"]
+                    cursor = (page.get("response_metadata") or {}).get("next_cursor")
+                    if not cursor:
+                        break
+                said = said[:1] + said[1:][-TALK:]
                 before = [{"who": self.person(m["user"]) if m.get("user") else "a bot", "text": plain(m.get("text"), self.id)}
                           for m in said if m["ts"] != e["ts"] and m.get("user") != self.id]
             except Exception:
@@ -226,7 +246,7 @@ class Bot:
             channel = self.place(e["channel"])
         except Exception:  # a chat the bot is not in, reached through the shortcut
             link = channel = None
-        return {"key": key, "id": e["ts"], "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
+        return {"key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
                 "who": self.person(e["user"]), "link": link, "files": self.pictures(e, key)}
 
     def say(self, e, text):
@@ -273,13 +293,20 @@ class Bot:
 
     def worker(self):
         while True:
-            self.one(self.work.get())
+            name = self.work.get()
+            try:
+                self.one(name)
+            except Exception as x:  # a full disk, say: the message is still written down, so try it later
+                log.error("a message was put aside: %s", type(x).__name__)
+                threading.Timer(120, self.work.put, [name]).start()
 
     # -- what was missed --
 
     def look_back(self, since):
-        """Tags sent while nothing was listening: in channels, and in threads that are still young."""
-        found, cursor = 0, None
+        """Tags sent while nothing was listening: in channels, and in threads that are still young.
+        False when some place could not be read, and must be tried again."""
+        from slack_sdk.errors import SlackApiError
+        found, cursor, whole = 0, None, True
         while True:
             page = self.web.users_conversations(types="public_channel,private_channel,im,mpim", exclude_archived=True, limit=200, cursor=cursor)
             for c in page["channels"]:
@@ -288,11 +315,13 @@ class Bot:
                 try:
                     found += self.look_in(c, since)
                 except Exception as x:
-                    log.warning("a channel could not be read back: %s", type(x).__name__)
+                    why = x.response["error"] if isinstance(x, SlackApiError) else type(x).__name__
+                    log.warning("a channel could not be read back: %s", why)
+                    whole = whole and why in CLOSED
             cursor = (page.get("response_metadata") or {}).get("next_cursor")
             if not cursor:
-                log.info("looked back: %d missed", found)
-                return
+                log.info("looked back: %d missed%s", found, "" if whole else ", and not everywhere yet")
+                return whole
 
     def look_in(self, c, since):
         found, cursor, kind = 0, None, "im" if c.get("is_im") else None
@@ -360,10 +389,12 @@ def cmd_run():
         up = client.is_connected()
         if up and (down or time.time() - alive > 180):  # connected again, or this machine slept
             try:
-                bot.look_back(alive)
-                down = False
+                down = not bot.look_back(alive)
             except Exception as x:
+                down = True  # what came before is still to be read, so the mark must not move
                 log.warning("could not look back: %s", type(x).__name__)
+        if up:
+            state(connected=time.time())
         if up and not down:
             alive = time.time()
             state(alive=alive)
@@ -418,15 +449,15 @@ def cmd_stop(quiet=False):
 def cmd_start():
     if sys.platform != "darwin":
         sys.exit("listen_slack.py: start uses launchd. Here, keep `%s run` alive with your own service manager" % os.path.abspath(__file__))
-    if not os.path.exists(venv()):
+    if not installed():
         sys.exit("listen_slack.py: run setup first")
-    if not (token("bot") and token("app")):
+    if not (token("bot", True) and token("app", True)):  # what this terminal has in its environment does not reach it
         sys.exit("listen_slack.py: no tokens; run tokens in your own terminal first")
     cmd_stop(quiet=True)
     os.makedirs(os.path.dirname(agent()), exist_ok=True)
     logs, began = path("listen-slack.log"), time.time()
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "FOUNDRY_HOME") if k in os.environ}
-    with open(agent(), "wb") as f:
+    env = {k: os.environ[k] for k in PASS_ON if k in os.environ}
+    with open(os.open(agent(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         plistlib.dump({"Label": LABEL, "ProgramArguments": [venv(), os.path.abspath(__file__), "run"], "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
                        "WorkingDirectory": board.home(), "EnvironmentVariables": env, "StandardErrorPath": logs, "StandardOutPath": logs}, f)
     p = subprocess.run(["launchctl", "bootstrap", "gui/%d" % os.getuid(), agent()], capture_output=True, text=True)
@@ -461,10 +492,11 @@ def sign_in():
 def cmd_status():
     s, new = state(), path("inbox", "new")
     names = os.listdir(new) if os.path.isdir(new) else []
-    on = bool(s.get("alive")) and time.time() - s["alive"] < 60
+    last = max(s.get("connected") or 0, s.get("alive") or 0)
+    on = time.time() - last < 60
     print("%s%s" % ("listening as %s" % s.get("bot") if on else "started, and not connected yet" if loaded() else "not running",
-                    "; last connected %s" % time.strftime("%Y-%m-%d %H:%M", time.localtime(s["alive"])) if not on and s.get("alive") else ""))
-    print("library: %s; tokens: %s" % ("ready" if os.path.exists(venv()) else "run setup", "saved" if token("bot") and token("app") else "run tokens in your own terminal"))
+                    "; last connected %s" % time.strftime("%Y-%m-%d %H:%M", time.localtime(last)) if not on and last else ""))
+    print("library: %s; tokens: %s" % ("ready" if installed() else "run setup", "saved" if token("bot") and token("app") else "run tokens in your own terminal"))
     warning = sign_in()
     if warning:
         print(warning)
