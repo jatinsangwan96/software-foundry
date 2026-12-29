@@ -453,8 +453,8 @@ def cmd_start(port):
     if os.path.exists(os.path.join(backlog.home(), "board.json")):
         try:
             board.sync()  # entries written by an older version may miss what these pages show
-        except SystemExit:
-            pass
+        except (SystemExit, Exception) as e:  # the pages can still show what is there
+            sys.stderr.write("serve.py: the board was not refreshed: %s\n" % e)
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", str(port)], cwd=backlog.home(), env=clean_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with open(pid_file(port), "w") as f:

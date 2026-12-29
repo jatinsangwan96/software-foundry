@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write foundry's job.json and board.json in one step (board-schema.md § Writing rules).
 
-  board.py new <slug> key=value ...            create a job; prints its folder
+  board.py new <slug> key=value ... [--text]   create a job; prints its folder
   board.py set <job-dir> [key=value ...] [--note TEXT] [--intervene KIND NOTE]
                                                [--chip N NAME=VALUE ...]
   board.py label <job-dir> [kind=...] [name=...] [parent=...] [children=...] [links=...]
@@ -13,6 +13,11 @@
 A job's code is its kind's letter and its number: F feature, B bug, U upkeep, R review, D design,
 Q question. A new job with no kind gets it from its type: hotfix is a bug, review a review.
 The name is what people see and type; title stands in when there is none.
+
+--text reads more key=value lines from standard input, each value kept as plain text. Use it for a
+name, a title or any words someone else wrote, through a quoted heredoc, so no shell ever reads them.
+
+parent, children and links hold job ids. Setting parent or children updates the other side too.
 
 A value is read as JSON when it parses (null, 3, true, {"number": 381}), otherwise as text.
 A dotted key sets a nested field: pr.number=381, preview.port=4101.
@@ -128,6 +133,77 @@ def name(job):
     return job.get("name") or job.get("title") or job.get("slug") or ""
 
 
+RELATIONS = ("parent", "children", "links")
+
+
+def as_id(v):
+    return "%03d" % v if isinstance(v, int) and not isinstance(v, bool) else v
+
+
+def tidy(sets):
+    """Ids are text: 120 typed on a command line would otherwise be read as a number."""
+    out = []
+    for k, v in sets:
+        if k == "parent":
+            v = as_id(v)
+        elif k in RELATIONS and isinstance(v, list):
+            v = [as_id(x) for x in v]
+        out.append((k, v))
+    return out
+
+
+def check_relations(sets, jid, known):
+    for k, v in sets:
+        if k not in RELATIONS or (k == "parent" and v is None):
+            continue
+        ids = [v] if k == "parent" else v
+        if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+            die('%s is %s' % (k, 'a job id or null' if k == "parent" else 'a list of job ids, such as ["010","012"]'))
+        for x in ids:
+            if x not in known:
+                die("%s names job %s, which does not exist" % (k, x))
+            if x == jid:
+                die("a job cannot be its own " + k)
+        if k == "parent" and known[v][1].get("parent"):
+            die("job %s is itself a part; use its parent, %s" % (v, known[v][1]["parent"]))
+        if k == "children":
+            for x in ids:
+                if known[x][1].get("children"):
+                    die("job %s has parts of its own" % x)
+
+
+def relate(h, board, jid, keys):
+    """Bring the other side of parent and children in step with this job."""
+    jobs = {j.get("id"): (d, j) for d, j in every_job(h)}
+    me, changed = jobs[jid][1], set()
+    if "children" in keys:
+        for i, (_, j) in jobs.items():
+            want = jid if i in (me.get("children") or []) else None if j.get("parent") == jid else j.get("parent")
+            if j.get("parent") != want:
+                j["parent"] = want
+                changed.add(i)
+    for i, (_, j) in jobs.items():
+        kids = [x for x in j.get("children") or [] if x in jobs and jobs[x][1].get("parent") == i]
+        kids += sorted(x for x, (_, c) in jobs.items() if c.get("parent") == i and x not in kids)
+        if (j.get("children") or []) != kids and (i == me.get("parent") or jid in (j.get("children") or [])):
+            j["children"] = kids
+            changed.add(i)
+    for i in changed:
+        write_json(os.path.join(jobs[i][0], "job.json"), jobs[i][1])
+        sync_board(h, board, jobs[i][1], jobs[i][0])
+
+
+def text_fields():
+    out = []
+    for raw in sys.stdin.read().splitlines():
+        if raw.strip():
+            k, eq, v = raw.partition("=")
+            if not eq or not re.match(r"^[a-z_]+$", k.strip()):
+                die("--text expects key=value lines, got " + repr(raw))
+            out.append((k.strip(), v.strip()))
+    return out
+
+
 def check_labels(sets):
     for k, v in sets:
         if k == "kind" and v not in KINDS:
@@ -208,11 +284,12 @@ def entry(job, job_dir, note):
         "type": job.get("type"), "status": job.get("status"),
         "waiting_on": job.get("waiting_on"), "wait": job.get("wait"), "note": note,
         "version": job.get("version"), "pr": ("#%s" % num) if num else None,
+        "draft": bool(num and pr.get("draft")),
         "interventions": len(job.get("interventions") or []),
         "rounds": chips(all_rounds(job, job_dir)),
         "files": files(job_dir),
         "parent": job.get("parent"), "children": job.get("children") or [],
-        "updated": job["updated"],
+        "updated": job.get("updated"),
     }
 
 
@@ -234,7 +311,7 @@ def sync_board(h, board, job, job_dir, note=None, keep_note=True):
         jobs[jobs.index(old)] = new
     else:
         jobs.append(new)
-    board["updated"] = job["updated"]
+    board["updated"] = max(board.get("updated") or "", job.get("updated") or "")
     write_json(path, board)
 
 
@@ -250,20 +327,23 @@ def line(job, old_status):
 def cmd_new(args):
     if not args:
         die("new needs a slug")
-    slug, sets = args[0], pairs(args[1:])
+    more = "--text" in args
+    args = [a for a in args if a != "--text"]
+    slug, sets = args[0], tidy(pairs(args[1:]) + (text_fields() if more else []))
     h = home()
     if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", slug):
         die("slug must be kebab-case: " + repr(slug))
     check_labels(sets)
     with Lock(h):
         board = load_board(h)
-        ids = [int(j["id"]) for j in board["jobs"] if str(j.get("id", "")).isdigit()]
+        ids = [int(j["id"]) for j in board.setdefault("jobs", []) if str(j.get("id", "")).isdigit()]
         # Count the job folders too, so a reset board.json never hands out an id again.
         jobs_root = os.path.join(h, "jobs")
         if os.path.isdir(jobs_root):
             ids += [int(n[:3]) for n in os.listdir(jobs_root) if re.match(r"^\d{3}-", n)]
         jid = "%03d" % (max(ids + [0]) + 1)
         job_dir = os.path.join(jobs_root, "%s-%s" % (jid, slug))
+        check_relations(sets, jid, {j.get("id"): (d, j) for d, j in every_job(h)} if any(k in RELATIONS for k, _ in sets) else {})
         try:
             os.makedirs(job_dir)
         except FileExistsError:
@@ -285,6 +365,7 @@ def cmd_new(args):
         job["kind"] = kind(job)
         write_json(os.path.join(job_dir, "job.json"), job)
         sync_board(h, board, job, job_dir, keep_note=False)
+        relate(h, board, jid, {k for k, _ in sets if k in ("parent", "children")})
     print(job_dir)
     print(line(job, None))
 
@@ -356,7 +437,7 @@ def cmd_label(args):
     if len(args) < 2:
         die("label needs a job folder and at least one of " + ", ".join(sorted(LABELS)))
     job_dir = os.path.abspath(os.path.expanduser(args[0]))
-    h, sets = os.path.dirname(os.path.dirname(job_dir)), pairs(args[1:])
+    h, sets = os.path.dirname(os.path.dirname(job_dir)), tidy(pairs(args[1:]))
     check_labels(sets)
     for k, _ in sets:
         if k not in LABELS:
@@ -364,31 +445,42 @@ def cmd_label(args):
     with Lock(h):
         path = os.path.join(job_dir, "job.json")
         job, board = read_json(path), load_board(h)
+        check_relations(sets, job["id"], {j.get("id"): (d, j) for d, j in every_job(h)})
         for k, v in sets:
             job[k] = v
         write_json(path, job)
         sync_board(h, board, job, job_dir)
+        relate(h, board, job["id"], {k for k, _ in sets if k in ("parent", "children")})
     print("%s %s" % (code(job), name(job)))
 
 
 def every_job(h):
     root = os.path.join(h, "jobs")
     for n in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        if os.path.isfile(os.path.join(root, n, "job.json")):
-            yield os.path.join(root, n), read_json(os.path.join(root, n, "job.json"))
+        try:
+            with open(os.path.join(root, n, "job.json"), encoding="utf-8") as f:
+                job = json.load(f)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except (OSError, ValueError) as e:  # one damaged job must not stop work on the others
+            sys.stderr.write("board.py: skipped %s: %s\n" % (n, e))
+            continue
+        if isinstance(job, dict) and isinstance(job.get("id"), str) and job.get("slug"):
+            yield os.path.join(root, n), job
 
 
 def sync():
     h = home()
     with Lock(h):
         board = load_board(h)
-        entries = {j.get("id"): j for j in board["jobs"]}
+        entries = {j.get("id"): j for j in board.setdefault("jobs", [])}
         for job_dir, job in every_job(h):
             if job.get("id") in entries:
                 old = entries[job["id"]]
                 new = entry(job, job_dir, old.get("note"))
                 old.clear()
                 old.update(new)
+        board["updated"] = max([board.get("updated") or ""] + [j.get("updated") or "" for j in board["jobs"]]) or None
         write_json(os.path.join(h, "board.json"), board)
     return len(board["jobs"])
 

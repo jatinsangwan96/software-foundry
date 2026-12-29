@@ -18,15 +18,16 @@ function line(p, j) {
   return `<div class="ln${over(p) ? " fin" : ""}" ${hue(p.repo)}><button type="button" data-line="${esc(p.id)}" aria-expanded="${o}"><i></i><b>${esc(p.repo)}</b><u></u>${what ? `<em>${esc(what)}</em>` : ""}<span>${esc(doing(p))}</span></button>${o ? stepList(p) : ""}</div>`;
 }
 function card(j) {
-  const n = j.parts.length, fin = j.parts.filter(over).length, y = j.you;
-  const say = y ? (n > 1 ? y.repo + ": " : "") + (y.wait || doing(y)) : n > 1 ? (j.going.length ? `${fin} of ${n} parts finished` : `All ${n} parts finished`) : "";
-  return `<article class="card kind-${kindOf(j)}${y ? " k-you" : ""} s-${esc(j.status)}">
+  const n = j.parts.length, fin = j.parts.filter(over).length, y = j.calls.length, one = j.parts[0];
+  const ask = p => `<p class="m">${esc((n > 1 ? p.repo + ": " : "") + (p.wait || doing(p)))}</p>${attach(p) ? `<code class="att">${esc(attach(p))}</code>` : ""}`;
+  const say = n > 1 ? (j.going.length ? `${fin} of ${n} parts finished` : `All ${n} parts finished`) : !over(one) && !one.waiting_on && one.wait || "";
+  return `<article class="card kind-${kindOf(j)}${y ? " k-you" : ""}${j.calls.some(p => p.status === "escalated") ? " s-escalated" : ""} s-${esc(j.status)}">
     <div class="no2"><span class="bx">${esc(code(j))}</span><span class="kd">${KIND[kindOf(j)][1]}${j.type === "hotfix" ? ", urgent" : ""}</span><span class="ag" title="Since the last change">${age(j)}</span></div>
-    <div class="pl">${y ? `<div class="call">${y.status === "escalated" ? "Stuck, your call" : "Your call"}</div>` : ""}<h3><button type="button" class="t" data-job="${esc(j.id)}">${esc(nameOf(j))}</button></h3>
-    ${say ? `<p class="m">${esc(say)}</p>` : ""}${y && attach(y) ? `<code class="att">${esc(attach(y))}</code>` : ""}
+    <div class="pl">${y ? `<div class="call">${y > 1 ? `Your call, ${y} times` : "Your call"}</div>` : ""}<h3><button type="button" class="t" data-job="${esc(j.id)}">${esc(nameOf(j))}</button></h3>
+    ${y ? j.calls.map(ask).join("") : say ? `<p class="m">${esc(say)}</p>` : ""}
     <div class="lns">${j.parts.map(p => line(p, j)).join("")}</div></div></article>`;
 }
-const rank = j => j.you ? 0 : j.other ? 1 : 2;
+const rank = j => j.calls.length ? 0 : j.other ? 1 : 2;
 const sortJobs = js => js.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updated) - Date.parse(a.updated));
 
 function render() {
@@ -35,16 +36,16 @@ function render() {
   const has = (j, r) => j.parts.some(p => p.repo === r);
   if (repo !== "all" && !repos.includes(repo)) repo = "all";
   $("#cOpen").textContent = open.length;
-  $("#cYou").textContent = open.filter(j => j.you).length;
+  $("#cYou").textContent = open.filter(j => j.calls.length).length;
   $("#cOther").textContent = open.filter(j => j.other).length;
-  document.body.dataset.you = open.some(j => j.you);
+  document.body.dataset.you = open.some(j => j.calls.length);
   choice($("#filter"), {label: "Repo", select: true, value: repo === "all" ? "" : repo, onChange: v => { repo = v || "all"; save("foundry-repo", repo); render(); },
     options: [{value: "", text: "All repos", note: open.length}, ...repos.map(r => ({value: r, text: r, note: open.filter(j => has(j, r)).length}))]});
   const vis = W.filter(j => repo === "all" || has(j, repo));
   const tops = [...document.querySelectorAll(".cb")].map(c => c.scrollTop), f = document.activeElement?.dataset || {};
   $("#cols").innerHTML = STAGES.map(([name], i) => {
     const js = sortJobs(vis.filter(j => j.stage === i));
-    return `<section class="col${i === STAGES.length - 1 ? " done" : ""}${js.some(j => j.you) ? " has-you" : ""}" aria-label="${name}, ${js.length} ${js.length === 1 ? "job" : "jobs"}">
+    return `<section class="col${i === STAGES.length - 1 ? " done" : ""}${js.some(j => j.calls.length) ? " has-you" : ""}" aria-label="${name}, ${js.length} ${js.length === 1 ? "job" : "jobs"}">
       <header class="ch"><span class="no">${pad2(i + 1)}</span><h2>${name}</h2><span class="n">${js.length}</span></header>
       <div class="cb">${js.map(card).join("") || `<div class="empty">Bay empty</div>`}</div></section>`;
   }).join("");
@@ -141,8 +142,8 @@ function reader() {
   $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(x.repo)}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
   $("#rgrid").style.setProperty("--n", heads.length);
   const f = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
-  const other = [...(j.links || []), ...W.filter(x => (x.links || []).includes(j.id)).map(x => x.id)].filter((x, i, a) => a.indexOf(x) === i).map(byId).filter(Boolean);
-  $("#rfacts").innerHTML = `<h3>${esc(nameOf(p))}</h3><dl>${f("Now", esc(doing(p)))}${f("Waiting for", p.waiting_on && !over(p) ? esc(p.wait) : "")}${f("Repo", esc(p.repo))}${f("Pull request", p.pr ? url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(p.pr)}</a>` : esc(p.pr) : "")}${f("Version", esc(p.version))}${f("Branch", rec.id === p.id && rec.branch ? `<code>${esc(rec.branch)}</code>` : "")}${f("Linked jobs", other.map(x => `<button type="button" class="lk" data-job="${esc(x.parent || x.id)}">${esc(code(x))} ${esc(nameOf(x))}</button>`).join(""))}</dl>
+  const other = [...(Array.isArray(j.links) ? j.links : []), ...W.filter(x => (Array.isArray(x.links) ? x.links : []).includes(j.id)).map(x => x.id)].filter((x, i, a) => a.indexOf(x) === i).map(byId).filter(Boolean);
+  $("#rfacts").innerHTML = `<h3>${esc(nameOf(p))}</h3><dl>${f("Now", esc(doing(p)))}${f(p.waiting_on ? "Waiting for" : "Note", over(p) ? "" : esc(p.wait))}${f("Repo", esc(p.repo))}${f("Pull request", p.pr ? url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(p.pr)}</a>` : esc(p.pr) : "")}${f("Version", esc(p.version))}${f("Branch", rec.id === p.id && rec.branch ? `<code>${esc(rec.branch)}</code>` : "")}${f("Linked jobs", other.map(x => `<button type="button" class="lk" data-job="${esc(x.parent || x.id)}">${esc(code(x))} ${esc(nameOf(x))}</button>`).join(""))}</dl>
     <h4>Files</h4><div id="rfiles">${["job.json", ...(p.files || []).filter(x => x !== "job.json" && /\.(md|json|html)$/.test(x))].map(x => `<button type="button" class="lk" data-f="${esc(x)}" title="${esc(x)}"${x === file ? ' aria-current="true"' : ""}>${esc(plainFile(x))}</button>`).join("")}</div>`;
   $("#rlog").hidden = !!file; $("#rfile").hidden = !file;
   if (!file) $("#rlog").innerHTML = history(p);

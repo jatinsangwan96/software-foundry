@@ -34,10 +34,10 @@ function commands(list) {
   }).join("");
 }
 function live([board, backlog, sessions, repos]) {
-  const jobs = wholeJobs(board?.jobs || []).filter(j => j.going.length), you = jobs.filter(j => j.you);
+  const jobs = wholeJobs(board?.jobs || []).filter(j => j.going.length), you = jobs.flatMap(j => j.calls.map(p => ({j, p})));
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
   $("#calls").hidden = !you.length;
-  $("#callrows").innerHTML = you.map(j => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(j.you.repo)}: ${esc(j.you.wait || doing(j.you))}</small></div>${copy(sessions?.[j.you.id] ? "claude attach " + sessions[j.you.id] : "/foundry:status " + code(j.you))}</div>`).join("");
+  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(p.repo)}: ${esc(p.wait || doing(p))}</small></div>${copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
   $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
     .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;

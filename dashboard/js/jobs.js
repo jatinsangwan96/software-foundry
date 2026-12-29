@@ -20,11 +20,18 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* whole jobs, each with its parts. It stands at the stage of the part that is furthest behind. */
 export function wholeJobs(all) {
-  const by = new Map(all.map(j => [j.id, j]));
-  return all.filter(j => !(j.parent && by.has(j.parent))).map(j => {
-    const parts = [j, ...arr(j.children).map(id => by.get(id)).filter(Boolean)], going = parts.filter(p => !over(p));
+  const by = new Map(all.map(j => [j.id, j])), up = new Map();
+  for (const j of all) for (const id of arr(j.children)) if (by.has(id)) up.set(id, j.id);
+  for (const j of all) if (j.parent && by.has(j.parent)) up.set(j.id, j.parent);
+  /* either side of the link is enough, at any depth, so no job can drop off the board */
+  const root = id => { const seen = new Set(); while (up.has(id) && !seen.has(id)) { seen.add(id); id = up.get(id); } return seen.has(id) ? [...seen].sort()[0] : id; };
+  const group = new Map();
+  for (const j of all) { const r = root(j.id); group.set(r, [...(group.get(r) || []), j]); }
+  return all.filter(j => root(j.id) === j.id).map(j => {
+    const place = p => { const i = arr(j.children).indexOf(p.id); return p === j ? -1 : i < 0 ? 1e6 : i; };
+    const parts = group.get(j.id).sort((a, b) => place(a) - place(b)), going = parts.filter(p => !over(p));
     return {...j, parts, going, stage: going.length ? Math.min(...going.map(stageOf)) : DONE,
-      you: going.find(p => p.waiting_on === "you"), other: going.length > 0 && going.every(p => p.waiting_on === "other"),
+      calls: going.filter(p => p.waiting_on === "you"), other: going.length > 0 && going.every(p => p.waiting_on === "other"),
       updated: parts.map(p => p.updated || "").sort().at(-1)};
   });
 }
@@ -49,7 +56,7 @@ export function doing(p) {
     case "escalated": return "Stuck, needs your decision";
     case "post-review": return "Review ready for you";
     case "posted": return "Waiting for the author" + pr(p);
-    case "pr": return p.waiting_on === "you" ? "Pull request is ready for you" : "Waiting for a teammate" + pr(p);
+    case "pr": return p.draft ? `Draft pull request ${p.pr}, not sent for review` : p.waiting_on === "you" ? "Pull request is ready for you" : "Waiting for a teammate" + pr(p);
     case "merge": return "Ready to merge" + pr(p);
     case "deploy-dev": return "Merged, ready to deploy to dev";
     case "deploy-prod": return "Merged, ready to deploy";
@@ -71,7 +78,10 @@ export function result(round) {
 export function steps(p) {
   const r = arr(p.rounds), review = p.type === "review", say = (i, w) => w + (r.length > 1 && !review ? `, ${nth(i + 1)} try` : "");
   const last = f => { for (let i = r.length - 1; i >= 0; i--) { const w = f(result(r[i])); if (w) return say(i, w); } return ""; };
-  const check = last(x => x.check), rev = last(x => x.busy.length ? "Running" : x.bad.length ? `${cap(list(x.bad))} found problems` : x.good.length ? "Passed" : "");
+  const seen = x => x.check, looked = x => x.busy.length ? "Running" : x.bad.length ? `${cap(list(x.bad))} found problems` : x.good.length ? "Passed" : "";
+  /* the step it is on now shows this try only, never the result of the one before */
+  const at_ = now(p), latest = f => { const w = r.length ? f(result(r.at(-1))) : ""; return w && say(r.length - 1, w); };
+  const check = (at_ === "verify" ? latest : last)(seen), rev = (at_ === "review" ? latest : last)(looked);
   const at = stageOf(p), end = p.status === "abandoned";
   if (review) {
     const cur = over(p) ? 9 : {verify: 0, review: 1, approve: 1, "post-review": 2, posted: 3}[now(p)] ?? -1;

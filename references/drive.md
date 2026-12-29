@@ -13,7 +13,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
 
 **research** → dispatch `foundry:foundry-researcher` → `research.md` → **spec**.
 
-**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. Otherwise go to **plan**.
+**spec** (for a `question`, `spec.md` is the answer: foundry-spec-writer § Question) → dispatch `foundry:foundry-spec-writer` → `spec.md`. If `Unknowns:` contains `research` and no research has run yet, go to **research** (once only). If `UI changes: yes` and `config.design` is not false, go to **design**. A job of kind `design` that asks for a mockup always goes to **design**, whatever `config.design` says: the mockup is the job. If the designer cannot make it, say so and leave the job at **plan**, never done. Otherwise go to **plan**.
 
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
@@ -42,7 +42,7 @@ This is how every orchestrator skill moves a job forward. A job of type `review`
    - agent: append to `H/lessons/<agent>.md`.
 2. `git -C <wt> log --stat origin/<base>..HEAD`. Check it, then `git -C <wt> push -u origin <branch>`.
 3. Open the PR to `base` per decision point 4, with the label from the repo rules if any. Use `--draft` when the user chose a draft. Record `pr`.
-4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `wait: "Draft: /foundry:publish when ready"` and stop.
+4. If it is ready (not a draft) and `config.review.required`: send the review request through `notify/<via>.md`. If it is a draft, set `waiting_on: you` and `wait: "Draft: /foundry:publish when ready"`, and stop.
 5. Set `waiting_on: other` and `wait: "Review by another developer · #<n>"`.
 
 **pr** (later entries, from `/foundry:status`):
