@@ -1,15 +1,32 @@
 # Intake adapter: backlog
 
-This is the only intake source in phase 1. The file is `~/.claude/foundry/backlog.md`:
+The queue every request passes through. The file is `~/.claude/foundry/backlog.md`:
 
 ```
 # Backlog
 - [ ] (my-app) Search inside notes
-- [ ] (my-app) [hotfix] File export retries forever on 403
-- [x] (my-app) Account menu badge → 008
+- [ ] (my-app) [hotfix] File export retries forever on 403 {ref:b3f9a01c}
+- [~] (my-app) [review] https://github.com/acme/my-app/pull/214 {ref:b77d2e40}
+- [x] (my-app) Account menu badge {b1c2d3e4} → 008
 ```
 
-- One request per line. Repo in parentheses, an optional `[hotfix]`, then the request in plain words.
-- `/foundry:next` takes the first unchecked line whose repo matches the current repo. Outside any repo it takes the first unchecked line overall and asks for that repo's path. It starts the request as `/foundry:new` would, then ticks the line and appends `→ <id>`.
-- Add a line with `/foundry:new --later <request>`, or by editing the file.
-- Other adapters, such as GitHub Issues in phase 4, implement the same three operations: **list** pending requests, **take** one (mark it as in progress), and **link** it to a job id.
+- One request per line: the repo in parentheses, the markers, the request in plain words, its ref in braces.
+- `[ ]` is open, `[~]` is taken with no job yet, `[x]` has a job, named after the arrow, or was closed with a reason.
+- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. `[auto]` says the request may start with nobody at the keyboard. Nothing starts such lines by itself yet; `/foundry:next` treats them like any other.
+- The user may add or edit lines by hand, with no ref. Headings and notes between the lines are theirs.
+
+## Changing it
+
+Foundry changes the file only through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/backlog.py` (write the expanded path: loop.md), never by editing it, because several sessions may write at once. If the script fails, show its error and stop.
+
+| Operation | Command |
+|---|---|
+| **add** a request | `backlog.py add <repo> - [--type hotfix\|review] [--auto] [--ref <ref>]`, with the words on standard input through a quoted heredoc (`<<'REQUEST'`), so the shell never reads them |
+| **list** the open ones with their refs, and the taken ones with no job linked | `backlog.py list [<repo>] [--auto] [--json]` |
+| **take** one, so no other session starts it | `backlog.py take [--ref <ref> \| --repo <repo>]`: that request, or the first open one of the repo, or the first of all. Prints it as JSON; exit code 3 means no such ref, or none open |
+| **link** it to its job | `backlog.py link <ref> <id>` |
+| **release** it when no job came of it and it can be tried again | `backlog.py release <ref>`; refused when a job already names the ref as its `source` |
+| **close** it when it can never start | `backlog.py close <ref> "<why>"` |
+| **abandon**: its job was abandoned | `backlog.py abandon <id>` |
+
+A new intake source, such as a chat app or GitHub Issues, adds its requests here with a `--ref` made from the source's own id. Adding the same ref twice changes nothing, so a repeated delivery is harmless.

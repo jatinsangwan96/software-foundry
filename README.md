@@ -57,7 +57,7 @@ Cost is an estimate at API list prices, the same for every version, so versions 
 |---|---|
 | `/foundry:init` | Detects the repo's setup, maps your enabled skills to stages, and writes `.claude/foundry/config.json` (kept local) |
 | `/foundry:new <request>` | Starts a job and drives it to a PR. Flags: `--hotfix`, `--research`, `--tag @a,@b`, `--later` |
-| `/foundry:next` | Takes the next request from `~/.claude/foundry/backlog.md` |
+| `/foundry:next [ref \| repo]` | Takes a request from `~/.claude/foundry/backlog.md` and starts it: the next one for this repo, or the one you name by its ref. A `[review]` line starts a review job |
 | `/foundry:status` | Checks every job against GitHub, moves each one forward, and asks about what is waiting on you |
 | `/foundry:rework <id> <instruction>` | Starts a new round with your instruction |
 | `/foundry:publish <id>` | Marks a draft PR ready and sends the review request |
@@ -89,6 +89,7 @@ references/                    loop, drive, decision points, config schema, git 
 dashboard/index.html           the board
 dashboard/metrics.html         the metrics page
 scripts/board.py               the one writer of job.json and board.json
+scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, close, abandon
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
 

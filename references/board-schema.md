@@ -5,7 +5,8 @@
 ```
 ~/.claude/foundry/
   board.json                     summary of every job (the orchestrator writes it, the dashboard reads it)
-  backlog.md                     intake queue (see intake/backlog.md)
+  backlog.md                     intake queue, changed only through scripts/backlog.py (see intake/backlog.md)
+  backlog.lock                   held by the backlog script while it writes
   index.html                     dashboard, copied from the plugin by /foundry:board
   board.pid                      process ID of the board's server, so /foundry:board stop ends only that process
   metrics.html                   metrics page, copied from the plugin by /foundry:board and /foundry:metrics
@@ -53,6 +54,7 @@
   "skills_used": { "build": ["..."] },
   "tag": [],
   "research": false,
+  "source": null,
   "parent": null,
   "children": [],
   "interventions": [],
@@ -68,6 +70,8 @@
 A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post-review` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`, or to `abandoned` or `escalated` [Approve, waiting on you]. Its `pr` in `job.json` is the reviewed PR, with `head` (the reviewed commit) and `author`, and its `board.json` entry has `pr: "#<n>"` as for any job. `run_code` (null for other jobs) says whether anything runs the PR's code. Each `rounds` entry gets the posted review's `id`.
 
 A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its closing retro it becomes `done`. A hotfix goes `merge` → `deploy-prod` → `live-awaiting-backmerge`, and `/foundry:backmerge` moves it to `done`.
+
+`source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 
 `waiting_on` is `"you"`, `"other"` (a human reviewer, CI or another job) or `null`. `wait` is the one-line reason the board shows.
 

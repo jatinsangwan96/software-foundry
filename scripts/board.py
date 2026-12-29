@@ -219,7 +219,7 @@ def cmd_new(args):
             "base": None, "branch": None, "version": None, "worktree": None, "run_code": None,
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
-            "research": False, "parent": None, "children": [], "interventions": [],
+            "research": False, "source": None, "parent": None, "children": [], "interventions": [],
             "created": t, "updated": t,
         }
         for k, v in sets:
