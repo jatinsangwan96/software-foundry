@@ -8,6 +8,8 @@
   backlog.md                     intake queue (see intake/backlog.md)
   index.html                     dashboard, copied from the plugin by /foundry:board
   board.pid                      process ID of the board's server, so /foundry:board stop ends only that process
+  metrics.html                   metrics page, copied from the plugin by /foundry:board and /foundry:metrics
+  metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons

@@ -11,7 +11,7 @@ model: sonnet
 The board is served on port 48484. "It is serving" below always means this check passes, which proves the page on the port is foundry's own copy and not another program's:
 `curl -s --max-time 2 http://127.0.0.1:48484/index.html | cmp -s - ~/.claude/foundry/index.html`
 
-1. Copy the page: `cp "${CLAUDE_PLUGIN_ROOT}/dashboard/index.html" ~/.claude/foundry/index.html`. Do this every time so it stays in step with the plugin version.
+1. Copy the pages: `cp "${CLAUDE_PLUGIN_ROOT}/dashboard/index.html" "${CLAUDE_PLUGIN_ROOT}/dashboard/metrics.html" ~/.claude/foundry/`. Do this every time so they stay in step with the plugin version. The board links to the metrics page, which `/foundry:metrics` fills.
 2. If $ARGUMENTS is `stop`: stop only the server this skill started, by the process ID it saved, never by port or by command text (either can match an unrelated program):
    `pid=$(cat ~/.claude/foundry/board.pid 2>/dev/null); if [ -n "$pid" ] && ps -p "$pid" -o command= | grep -q 'http.server 48484'; then kill "$pid"; fi; rm -f ~/.claude/foundry/board.pid`
    Then run the check. If it no longer serves, say the board has stopped. If it still serves, say it is running but was not started by `/foundry:board`, so it was left alone. Finish.
