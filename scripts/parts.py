@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run a job whose work spans several pull requests (references/parts.md).
 
-  parts.py check <job>          is the plan's parts.json sound? Prints each problem; exit code 1
+  parts.py check <job>          is the plan's parts.json sound? Prints each problem; exit code 1. When
+                                it is, says what cannot be tried on this machine
   parts.py create <job>         make a job for each part of the approved plan. Safe to run again: it
                                 adds what is new, and says which parts a changed plan touches
   parts.py next <job> [--here]  start a session for every part that can go on, up to the limit. When
@@ -105,6 +106,8 @@ def plan(job_dir):
             bad.append("%s is there twice" % k)
         if not isinstance(p.get("name"), str) or not p["name"].strip():
             bad.append("%s has no name" % k)
+        elif len(p["name"]) > 45:
+            bad.append("%s: its name is over 45 characters" % k)
         if repo not in known:
             bad.append("%s: foundry does not know the repo %s. Run /foundry:init in it" % (k, repo))
         elif not repos.ready(known[repo]):
@@ -150,6 +153,14 @@ def cmd_check(args):
         print("\n".join(bad))
         sys.exit(1)
     print("%d parts: %s" % (len(order), ", ".join("%s (%s)" % (p["key"], p["repo"]) for p in order)))
+    known = repos.paths()
+    for repo in dict.fromkeys(p["repo"] for p in order):
+        c = repos.read(os.path.join(known[repo], ".claude", "foundry", "config.json"))
+        local = c.get("local") or {}
+        if not (local.get("run") or local.get("output") or (c.get("preview") or {}).get("command")):
+            print("%s cannot run on this machine (no local or preview in its config): what needs it is tried on dev only" % repo)
+        elif local.get("about"):
+            print("%s: %s" % (repo, local["about"]))
 
 
 def git(path, *args):

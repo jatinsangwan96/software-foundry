@@ -323,6 +323,8 @@ def run(state, job, chosen, urls, taken):
     local = config(job)
     if not local.get("run") and not local.get("output"):
         raise LookupError("its repo has no local settings (config-schema.md § local)")
+    if not local.get("output") and not local.get("url") and "{port}" not in json.dumps([local["run"], local.get("env")]):
+        raise Failed("%s: its local settings give neither a url nor a {port}, so nobody could reach it" % job["part"])
     values = {"worktree": tree(job)}
     seconds = local.get("timeout") or 120
     env = environment(local, {**values, "port": "", **{h["name"] + ".port": "" for h in local.get("helpers") or []}})

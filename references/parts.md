@@ -6,7 +6,7 @@ A job is a whole piece of work. When it needs more than one pull request, it has
 
 ## Which repos
 
-- A request may name no repo (`job.json.repo` is null), or turn out to need others than the one it names. The spec-writer decides, from `repos.py list` and each repo's own CLAUDE.md and README, and says in `spec.md` § Parts why each is in.
+- A request may name no repo (`job.json.repo` is null), or turn out to need others than the one it names. The spec-writer decides, from `repos.py list` and each repo's own CLAUDE.md and README, and says in `spec.md` § Parts why each is in, and why one it considered is not.
 - One pull request is enough: it writes an ordinary spec with `Repos: <repo>`. If the job has no repo yet, set `repo`, `repo_path`, `remote` and `base` from that repo before the plan stop, then run drive.md's preflight for it.
 - Several are needed: it also writes `parts.json` and `parts/<key>.md` (foundry-spec-writer § Parts).
 - A `review` job never has parts. A `design` or `question` job has none either: nothing is built.
@@ -24,7 +24,7 @@ Prefer `merge`: it lets parts be built side by side. What the parts share (names
 
 ## At the plan stop
 
-Before it, run `parts.py check J`. Problems in the plan go back to the spec-writer; a repo that is not set up is the user's to settle (run `/foundry:init` there, or leave that part out).
+Before it, run `parts.py check J`. Problems in the plan go back to the spec-writer. What it says cannot run here is shown to the user with the plan: adding `local` to that repo's config first lets it be tried before anything merges. Unknowns are settled here, and a changed contract is written by the spec-writer; a repo that is not set up is the user's to settle (run `/foundry:init` there, or leave that part out).
 
 Ask once, for everything: show each part (repo, what it delivers, version, branch, needs), the contracts and the one design. **Approve**: copy `spec.md` into `H/repos/<repo>/plans/` for each repo, run `parts.py create J`, then `parts.py next J`. The status is then `parts`, and this session is done: print each part with its `claude attach` command. **Change something** works as for any job.
 
