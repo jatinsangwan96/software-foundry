@@ -3,7 +3,6 @@ name: review
 description: Review other developers' pull requests with foundry's reviewers. Each PR becomes a review job, run in parallel - a spec from the change itself, the gate, the reviewers the diff calls for, an approver that checks every finding - and after your yes, one review is posted per PR.
 argument-hint: "<pr> [<pr>…]"
 disable-model-invocation: true
-model: sonnet
 ---
 
 # /foundry:review
