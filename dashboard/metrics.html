@@ -83,7 +83,7 @@ th[aria-sort] button::after{content:" ↓"}
 #jobsel{height:32px;padding:0 8px;border:1.5px solid var(--ink);border-radius:2px;font:600 13px var(--sc);background:var(--placard)}
 .note{font:400 12px var(--mono);color:var(--dim);margin-top:8px}
 .tabs{display:flex;gap:0;margin:4px 0 12px;border-bottom:1.5px solid var(--line)}
-.tabs button{height:34px;padding:0 16px;margin-bottom:-1.5px;font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border-bottom:3px solid transparent}
+.tabs button{padding:9px 16px 8px;line-height:1.2;margin-bottom:-1.5px;font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border-bottom:3px solid transparent}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
 .hint{font:500 13px var(--sc);color:var(--dim);margin-bottom:10px}
@@ -164,7 +164,7 @@ th[aria-sort] button::after{content:" ↓"}
  </section>
 
  <section class="pl" id="job" aria-labelledby="h-job">
-  <header><h2 id="h-job">Job</h2><label><span class="sr" hidden>Job</span><select id="jobsel" aria-label="Job to show"></select></label><p>The path the job took, or its runs on a timeline.</p></header>
+  <header><h2 id="h-job">Job</h2><select id="jobsel" aria-label="Job to show"></select><p>The path the job took, or its runs on a timeline.</p></header>
   <div class="facts" id="jFacts"></div>
   <div class="tabs" role="tablist" aria-label="Job view">
    <button type="button" role="tab" id="tab-path" aria-controls="pan-path" data-view="path">Path</button>
