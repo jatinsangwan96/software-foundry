@@ -283,6 +283,8 @@ class Bot:
         while True:
             page = self.web.users_conversations(types="public_channel,private_channel,im,mpim", exclude_archived=True, limit=200, cursor=cursor)
             for c in page["channels"]:
+                if c.get("user") == "USLACKBOT":  # every bot has that chat, and none may read it
+                    continue
                 try:
                     found += self.look_in(c, since)
                 except Exception as x:
@@ -460,7 +462,7 @@ def cmd_status():
     s, new = state(), path("inbox", "new")
     names = os.listdir(new) if os.path.isdir(new) else []
     on = bool(s.get("alive")) and time.time() - s["alive"] < 60
-    print("%s%s" % ("listening as %s" % s.get("bot") if on else "started, but not connected" if loaded() else "not running",
+    print("%s%s" % ("listening as %s" % s.get("bot") if on else "started, and not connected yet" if loaded() else "not running",
                     "; last connected %s" % time.strftime("%Y-%m-%d %H:%M", time.localtime(s["alive"])) if not on and s.get("alive") else ""))
     print("library: %s; tokens: %s" % ("ready" if os.path.exists(venv()) else "run setup", "saved" if token("bot") and token("app") else "run tokens in your own terminal"))
     warning = sign_in()
