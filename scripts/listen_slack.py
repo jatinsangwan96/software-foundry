@@ -42,7 +42,8 @@ LIBRARY = "slack_sdk==3.53.0 --hash=sha256:6f888678c026d06872d583b3b3cfc9f069b44
 API = "https://slack.com/api/"
 SERVICE = "foundry-slack"
 LABEL = "foundry.listen-slack"
-TOKENS = {"bot": "xoxb-", "app": "xapp-"}
+TOKENS = {"bot": r"xoxb-\d+-\d+-[A-Za-z0-9]+", "app": r"xapp-\d-[A-Z0-9]+-\d+-[a-f0-9]+"}
+CHECK = {"bot": "auth.test", "app": "apps.connections.open"}   # what each token is for, asked of Slack
 LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
@@ -66,20 +67,48 @@ def token(kind):
     return t or None
 
 
+def once(typed, kind):
+    """The token in what was typed. Pasting shows nothing, so people paste again: the same one twice is one."""
+    found = set(re.findall(TOKENS[kind].replace("[A-Za-z0-9]+", "(?:(?!xoxb-)[A-Za-z0-9])+").replace("[a-f0-9]+", "(?:(?!xapp-)[a-f0-9])+"), typed))
+    return found.pop() if len(found) == 1 and not typed.replace(max(found, key=len), "").strip() else None
+
+
+def refused(t, kind):
+    """Why Slack does not take a token; None when it does."""
+    r = urllib.request.Request(API + CHECK[kind], data=b"", headers={"Authorization": "Bearer " + t})
+    try:
+        with urllib.request.build_opener(Stay).open(r, timeout=20) as a:
+            said = json.load(a)
+        return None if said.get("ok") else str(said.get("error"))
+    except (OSError, ValueError):
+        return "it could not be reached"
+
+
 def cmd_tokens():
     if sys.platform != "darwin":
         sys.exit("listen_slack.py: no Keychain here. Set FOUNDRY_SLACK_BOT_TOKEN and FOUNDRY_SLACK_APP_TOKEN for the listener's own process")
     if not sys.stdin.isatty():
         sys.exit("listen_slack.py: run this in your own terminal, so the tokens are typed unseen")
     for kind, says in (("bot", "Bot token (OAuth & Permissions, starts with xoxb-): "), ("app", "App token (Basic Information, App-Level Tokens, starts with xapp-): ")):
-        t = getpass.getpass(says).strip()
-        if not re.fullmatch(re.escape(TOKENS[kind]) + r"[A-Za-z0-9-]{10,}", t):
-            sys.exit("That is not %s token: it starts with %s. Nothing was saved for it." % ("a bot" if kind == "bot" else "an app", TOKENS[kind]))
+        old = token(kind)
+        good = bool(old) and refused(old, kind) is None
+        while True:
+            typed = getpass.getpass(says + ("[the saved one works; press Enter to keep it] " if good else "[paste once; nothing will show] ")).strip()
+            if good and not typed:
+                break
+            t = once(typed, kind)
+            why = refused(t, kind) if t else "that is not %s token" % ("a bot" if kind == "bot" else "an app")
+            if not why:
+                break
+            print("Not saved: %s. Try again, or press Ctrl-C to stop." % (why if not t else "Slack says " + why))
+        if not typed:
+            print("kept")
+            continue
         # Through standard input: a command line can be read by every program on the machine.
         p = subprocess.run(["security", "-i"], input='add-generic-password -U -s %s -a %s -w "%s"\n' % (SERVICE, kind, t), capture_output=True, text=True)
         if p.returncode or token(kind) != t:
             sys.exit("The Keychain did not take it.")
-        print("saved")
+        print("saved, and Slack accepts it")
 
 
 # ---- Slack ----
