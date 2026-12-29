@@ -1,7 +1,7 @@
 /* A Vite config that wraps the repo's own, so packages linked from other working copies behave as if
    they were installed. local.py copies it out of the plugin and passes it as {vite_config}. Without it
-   a linked package brings a second copy of its peers (React then fails), Vite freezes the package on
-   first use, and the browser keeps the old files.
+   a linked package brings second copies of what it shares with the app (React then fails), Vite freezes
+   the package on first use, and the browser keeps the old files.
    FOUNDRY_LINKED: {root, cache, packages: {<package name>: <its built folder>}} */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,9 +13,27 @@ const need = createRequire(path.join(root, "package.json"));
 const loaded = await import(pathToFileURL(need.resolve("vite")).href);
 const vite = loaded.loadConfigFromFile ? loaded : loaded.default; /* Vite 5 resolves to its CommonJS entry */
 const names = Object.keys(packages);
-const peers = names.flatMap(n => {
-  try { return Object.keys(JSON.parse(fs.readFileSync(path.join(root, "node_modules", n, "package.json"), "utf8")).peerDependencies || {}); } catch { return []; }
-});
+const manifest = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")); } catch { return {}; } };
+const app = manifest(root), direct = {...app.dependencies, ...app.devDependencies};
+
+/* What the app has too must come from the app, or there are two of it: two Reacts, two copies of a
+   shared class. What a linked package really imports is read from its built files, because Vite does
+   not look for older (CommonJS) modules behind a package it was told to leave alone. */
+const shared = new Set(), include = new Set();
+for (const [n, dist] of Object.entries(packages)) {
+  const own = manifest(path.join(root, "node_modules", n)), peers = own.peerDependencies || {};
+  const deps = {...own.dependencies, ...peers};
+  for (const d of Object.keys(deps)) if (d in peers || d in direct) shared.add(d);
+  for (const f of fs.readdirSync(dist, {recursive: true})) {
+    if (!/\.m?js$/.test(f)) continue;
+    for (const [, spec] of fs.readFileSync(path.join(dist, f), "utf8").matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"'./][^"'\s]*)["']/g)) {
+      const d = spec.split("/").slice(0, spec[0] === "@" ? 2 : 1).join("/");
+      if (!(d in deps) || names.includes(d) || /\.(css|scss|woff2?|json|svg)$/.test(spec)) continue;
+      if (!shared.has(d)) include.add(`${n} > ${spec}`);
+      else if (fs.existsSync(path.join(root, "node_modules", d))) include.add(spec);
+    }
+  }
+}
 
 const linked = {
   name: "foundry-linked-packages",
@@ -41,5 +59,5 @@ const linked = {
 
 export default vite.defineConfig(async env => {
   const own = await vite.loadConfigFromFile(env, undefined, root);
-  return vite.mergeConfig(own?.config || {}, {cacheDir: cache, plugins: [linked], optimizeDeps: {exclude: names}, resolve: {dedupe: [...new Set(peers)]}});
+  return vite.mergeConfig(own?.config || {}, {cacheDir: cache, plugins: [linked], optimizeDeps: {exclude: names, include: [...include]}, resolve: {dedupe: [...shared]}});
 });

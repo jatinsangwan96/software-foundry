@@ -345,15 +345,33 @@ def fresh(folder, since):
     return bool(times) and max(times) >= since and time.time() - max(times) > 2
 
 
-def run(state, job, chosen, urls, taken):
+def address(job, taken):
+    """(port, url) for a part that serves, chosen before anything starts, so that two parts can each be
+    given the other's address. A package has neither. LookupError when the part cannot run here."""
+    if not tree(job):
+        raise LookupError("it has no working copy")
     local = config(job)
     if not local.get("run") and not local.get("output"):
         raise LookupError("its repo has no local settings (config-schema.md § local)")
-    if not local.get("output") and not local.get("url") and "{port}" not in json.dumps([local["run"], local.get("env")]):
+    if local.get("output"):
+        return "", None
+    if not local.get("url") and "{port}" not in json.dumps([local["run"], local.get("env")]):
         raise Failed("%s: its local settings give neither a url nor a {port}, so nobody could reach it" % job["part"])
     values = {"worktree": tree(job)}
+    if "{port}" in json.dumps([local.get("run"), local.get("url"), local.get("env")]):
+        values["port"] = free(taken, local.get("port"))
+    else:
+        m = re.search(r":(\d+)", local["url"])
+        if m and not closed(int(m.group(1))):
+            raise Failed("%s: its port %s is in use" % (job["part"], m.group(1)))
+    return values.get("port", ""), fill(local.get("url") or "http://localhost:{port}", values)
+
+
+def run(state, job, chosen, urls, port, taken):
+    local, url = config(job), urls[job["part"]]
+    values = {"worktree": tree(job), "port": port}
     seconds = local.get("timeout") or 120
-    env = environment(local, {**values, "port": "", **{h["name"] + ".port": "" for h in local.get("helpers") or []}})
+    env = environment(local, {**values, **{h["name"] + ".port": "" for h in local.get("helpers") or []}})
     linked = prepare(job, chosen)
     if local.get("build"):
         build(job, local, env)
@@ -364,19 +382,13 @@ def run(state, job, chosen, urls, taken):
             until(lambda: fresh(os.path.join(tree(job), local["output"]), since), p, log, job["part"], seconds)
         if not os.path.isdir(os.path.join(tree(job), local["output"])):
             raise Failed("%s: nothing is built at %s, its local.output" % (job["part"], local["output"]))
-        return None
+        return
     for h in local.get("helpers") or []:
-        port = values[h["name"] + ".port"] = free(taken)
+        own = values[h["name"] + ".port"] = free(taken)
         folder = os.path.join(root(), job["id"], h["name"])
         os.makedirs(folder, exist_ok=True)
-        p, log = start(state, job, h["name"], fill(h["run"], {**values, "port": port}, True), folder, env)
-        until(lambda: answering(port), p, log, "%s's %s" % (job["part"], h["name"]), 30)
-    if "{port}" in json.dumps([local.get("run"), local.get("url"), local.get("env")]):
-        values["port"] = free(taken, local.get("port"))
-    elif local.get("url"):
-        m = re.search(r":(\d+)", local["url"])
-        if m and not closed(int(m.group(1))):
-            raise Failed("%s: its port %s is in use" % (job["part"], m.group(1)))
+        p, log = start(state, job, h["name"], fill(h["run"], {**values, "port": own}, True), folder, env)
+        until(lambda: answering(own), p, log, "%s's %s" % (job["part"], h["name"]), 30)
     env = environment(local, values)
     for _, j in chosen:
         for k, v in ((local.get("uses") or {}).get(j["repo"]) or {}).get("env", {}).items():
@@ -394,10 +406,8 @@ def run(state, job, chosen, urls, taken):
         remove(cwd)
         os.makedirs(cwd)
     p, log = start(state, job, "run", fill(local["run"], values, True), cwd, env)
-    url = fill(local.get("url") or "http://localhost:{port}", values)
     probe = fill(local["ready"], values) if local.get("ready") else None
     until(lambda: answers(probe or url, bool(probe)), p, log, job["part"], seconds)
-    return url
 
 
 def up(job_dir, job):
@@ -433,13 +443,15 @@ def bring_up(args):
     # The set is ours now: starting it can take minutes, and must not hold the lock.
     taken = set()
     try:
+        ports = {}
         for _, j in chosen:
             try:
-                if not tree(j):
-                    raise LookupError("it has no working copy")
-                state["parts"][j["part"]] = run(state, j, chosen, state["parts"], taken)
+                ports[j["part"]], state["parts"][j["part"]] = address(j, taken)
             except LookupError as e:
                 state["missing"][j["part"]] = str(e)
+        for _, j in chosen:
+            if j["part"] in state["parts"]:
+                run(state, j, chosen, state["parts"], ports[j["part"]], taken)
         del state["pid"], state["born"]
         save(state)
     except BaseException as e:

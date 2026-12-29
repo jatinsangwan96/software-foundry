@@ -91,7 +91,7 @@ A package that others install:
 | `port` | a port to take when it is free, for an app that only works fully on that one | a free one from 4200 to 4299 |
 | `timeout` | seconds until it must be ready | 120 |
 | `about` | what an agent must know or must not try | nothing |
-| `uses` | per other repo: `link`, the package name to link in `node_modules`, or `env`, variables to set with that part's `{url}` | that repo's shared version is used |
+| `uses` | per other repo: `link`, the package name to link in `node_modules`, or `env`, variables to set with that part's `{url}`. All addresses are chosen before anything starts, so two repos may each name the other | that repo's shared version is used |
 
 `{worktree}` and `{port}` may stand in any command. An app served by Vite that links a package puts `{vite_config}` where its command takes options (`npx vite {vite_config} --port {port} --strictPort`): foundry fills in a config that wraps the repo's own, so the linked package shares its React and shows changes; it is empty when nothing is linked.
 
