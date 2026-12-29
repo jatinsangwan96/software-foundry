@@ -1,0 +1,74 @@
+/* The board's yard and gate office, with the charts on white manifest placards.
+   Phase colors are one fixed categorical order, checked for color-blind separation on both placards. */
+:root{--grid:#e4e6e4;--axis:#b9bdbf;--p1:#257de0;--p2:#f47230;--p3:#00b894;--p4:#f2a600;--p5:#ee7fac;--p6:#008a17;--p7:#6a4ce2;--p8:#ec4647}
+[data-theme=dark]{--grid:#2c3337;--axis:#4a5257;--p1:#338ced;--p2:#e76624;--p3:#00a888;--p4:#d28e05;--p5:#e24d8b;--p6:#0aac23;--p7:#9887ef;--p8:#eb6263}
+.num,td.n,th.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+#gen{display:flex;flex-direction:column;font:400 11px var(--mono);color:var(--gate-dim);line-height:1.3}
+#gen b{font:700 11px var(--sc);letter-spacing:.16em;text-transform:uppercase;color:var(--gate-ink)}
+
+main{max-width:1320px;margin:0 auto;padding:22px 24px 60px;display:grid;gap:22px}
+.pl{background:var(--placard);border:1.5px solid var(--ink);border-radius:1px;box-shadow:4px 4px 0 var(--line);padding:16px 18px 18px;min-width:0}
+.pl>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px;border-bottom:1.5px solid var(--ink);padding-bottom:8px}
+.pl h2{font:400 22px/1 var(--stc);letter-spacing:.03em}
+.pl header p{font:500 13px var(--sc);color:var(--dim)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+@media (max-width:980px){.two{grid-template-columns:1fr}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:2px 0 8px;font:600 12px var(--sc);letter-spacing:.04em;color:var(--dim)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font:11px var(--mono);fill:var(--dim)}
+svg .lab{font:600 12px var(--sc);fill:var(--ink);letter-spacing:.02em}
+svg .val{font:700 11px var(--mono);fill:var(--ink)}
+svg .grid{stroke:var(--grid);stroke-width:1}
+svg .base{stroke:var(--axis);stroke-width:1}
+svg .hit{fill:transparent;cursor:pointer}
+svg .sel{stroke:var(--ink);stroke-width:2;fill:none}
+details{margin-top:10px}
+summary{cursor:pointer;font:600 13px var(--sc);letter-spacing:.06em;color:var(--dim)}
+table{width:100%;border-collapse:collapse;font:13px var(--sc)}
+th{font:700 11px var(--sc);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);text-align:left;padding:6px 8px;border-bottom:1.5px solid var(--ink);white-space:nowrap}
+td{padding:5px 8px;border-bottom:1px dotted var(--line);vertical-align:middle}
+td.n,th.n{text-align:right}
+th button{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit}
+th[aria-sort] button::after{content:" ↓"}
+.wrap{overflow-x:auto}
+.tag{display:inline-block;padding:0 5px;border:1px solid var(--line);border-radius:2px;font:700 11px var(--mono);white-space:nowrap}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.facts{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:12px;font:600 12px var(--sc);letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.facts b{display:block;font:700 16px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink)}
+#jobsel{--c-h:36px;min-width:min(360px,100%)}
+.note{font:400 12px var(--mono);color:var(--dim);margin-top:8px}
+.tabs{display:flex;gap:0;margin:4px 0 12px;border-bottom:1.5px solid var(--line)}
+.tabs button{padding:9px 16px 8px;line-height:1.2;margin-bottom:-1.5px;font:700 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);border-bottom:3px solid transparent}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.hint{font:500 13px var(--sc);color:var(--dim);margin-bottom:10px}
+.flow{list-style:none;padding:0;margin:0 0 6px;display:flex;flex-wrap:wrap;align-items:center;row-gap:16px}
+.flow>li{display:flex;flex-direction:row;align-items:center}
+.flow>li:not(:last-child)::after{content:"";flex:none;width:30px;height:12px;margin:0 2px;background:var(--dim);clip-path:polygon(0 5px,22px 5px,22px 0,30px 6px,22px 12px,22px 7px,0 7px)}
+.step{display:flex;flex-direction:column;gap:3px}
+.step>.k{font:700 11px var(--mono);color:var(--dim)}
+.par{display:flex;flex-direction:column;gap:6px;padding:6px;border:1.5px dashed var(--dim);border-radius:2px}
+.par>.pl2{font:700 10px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.box{display:block;width:158px;padding:5px 8px 6px;background:var(--placard);border:1.5px solid var(--ink);border-top:5px solid var(--c);border-radius:1px;text-align:left;font:13px/1.3 var(--sc);cursor:default}
+.box b{display:block;font:700 14px/1.15 var(--sc);letter-spacing:.02em}
+.box .m{display:block;font:400 11px var(--mono);color:var(--dim)}
+.box .v{font:700 11px var(--mono);margin-left:4px}
+.box .v.ok::before{content:"✓ ";color:#0aac23}
+.box .v.no::before{content:"✕ ";color:#dc3c3d}
+.box .rs{font:700 10px var(--sc);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.box.in{background:var(--gate);color:var(--gate-ink);border-color:var(--gate);border-top-color:var(--gate-dim)}
+.box.in .m{color:var(--gate-dim)}
+.box.you{background:var(--you);color:var(--you-ink);border-color:var(--you-ink);border-top-color:var(--you-ink)}
+.box.you .m{color:var(--you-ink)}
+.box.end{border-style:double;border-width:3px;border-top-width:5px}
+.rnd{font:400 18px/1 var(--stc);letter-spacing:.04em;padding:6px 8px;border-left:3px solid var(--ink);color:var(--ink);white-space:nowrap}
+#tip{position:fixed;z-index:9;pointer-events:none;max-width:320px;padding:8px 10px;background:var(--gate);color:var(--gate-ink);border-radius:2px;font:12px/1.45 var(--mono);box-shadow:0 4px 14px rgb(0 0 0/.3);opacity:0;transition:opacity .08s}
+#tip b{font:700 13px var(--sc);letter-spacing:.04em}
+#tip .r{display:flex;justify-content:space-between;gap:14px}
+#tip .sw{margin-right:5px}
+#none{max-width:52ch;margin:80px auto;padding:18px 22px;background:var(--placard);border:2px solid var(--ink);font:500 15px/1.45 var(--sc);text-align:center}
+#none code{font:700 13px var(--mono)}

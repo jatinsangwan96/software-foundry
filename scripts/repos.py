@@ -41,6 +41,11 @@ def paths():
     return found
 
 
+def ready(path):
+    """Whether /foundry:init has run there."""
+    return os.path.isfile(os.path.join(path, ".claude", "foundry", "config.json"))
+
+
 def add(name, path):
     path = os.path.abspath(os.path.expanduser(path))
     if not os.path.isdir(path):

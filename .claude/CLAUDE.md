@@ -20,7 +20,7 @@ installed at user scope as `foundry@jatinsangwan`.
 | `skills/<command>/SKILL.md` | One skill per `/foundry:<command>`; all user-only (`disable-model-invocation`). |
 | `agents/foundry-*.md` | The stage agents, dispatched by the skills. |
 | `references/` | The contracts the skills and agents follow: loop, drive, decision points, config and board schemas, git safety, intake and notify adapters. |
-| `dashboard/` | The board, backlog and metrics pages, served by `scripts/serve.py`. |
+| `dashboard/` | The pages (index, board, backlog, metrics), served by `scripts/serve.py`. Plain HTML, CSS and JavaScript modules with no build step: `css/base.css` and `js/common.js` are shared, and each page adds one file of each. |
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
 | `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
@@ -29,7 +29,16 @@ installed at user scope as `foundry@jatinsangwan`.
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.
 
-## The board (`dashboard/index.html`)
+## The pages (`dashboard/`)
+
+- **The index reads the plugin.** Commands and agents come from the skill and agent files through
+  `/api/plugin`. When a command gains an option, add its meaning to `OPTIONS` in `js/home.js`.
+- **More than four values is a select.** Use `choice()` from `js/common.js` for every filter or
+  picker: it draws buttons for up to four values and foundry's own select beyond that. Repos are
+  always a select. Never a native `<select>`.
+- **Draw only what changed.** A click on a row must not redraw the list.
+
+## The board (`dashboard/board.html`)
 
 - **All stages at once.** Every stage is a column on one screen. Stages are never tabs or
   click-to-reveal; a separate view (a job list, say) may be a tab.

@@ -8,7 +8,8 @@
                            serve in the foreground; --read-only refuses to start anything, for a
                            preview of the pages
 
-The port is 48484 unless given. The pages come from the plugin's dashboard/ folder. From foundry's
+The port is 48484 unless given. The pages, with their css/ and js/, come from the plugin's dashboard/
+folder: / is the index, then /board, /backlog and /metrics. From foundry's
 home folder only board.json, metrics.json and the files under jobs/ are served.
 
 Starting a job runs `claude --bg "/foundry:next <ref>"` in the repo's main checkout. A request to do
@@ -20,6 +21,7 @@ A request that a session has taken is never put back from here, because that ses
 its job right now. Until then a second start is harmless: only one session can take a request.
 """
 import fcntl
+import glob
 import http.server
 import json
 import mimetypes
@@ -64,6 +66,31 @@ def version():
 
 
 VERSION = version()
+
+
+def front(path):
+    """The fields at the top of a skill or agent file."""
+    out = {}
+    with open(path, encoding="utf-8") as f:
+        if f.readline().strip() != "---":
+            return out
+        for line in f:
+            if line.strip() == "---":
+                break
+            k, colon, v = line.partition(":")
+            if colon:
+                out[k.strip()] = v.strip().strip('"')
+    return out
+
+
+def plugin():
+    """The commands and agents this version has, read from their own files."""
+    root = os.path.dirname(HERE)
+    skills = [front(f) for f in sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md")))]
+    agents = [front(f) for f in sorted(glob.glob(os.path.join(root, "agents", "*.md")))]
+    return {"version": VERSION,
+            "commands": [{"name": s["name"], "description": s.get("description", ""), "hint": s.get("argument-hint", "")} for s in skills if s.get("name")],
+            "agents": [{"name": a["name"], "description": a.get("description", ""), "model": a.get("model", "")} for a in agents if a.get("name")]}
 
 
 # ---- sessions: which Claude session was started for which ref ----
@@ -234,7 +261,7 @@ def launch(ref, item, known):
     path = known.get(item["repo"])
     if not path:
         return "Foundry does not know this repo. Run /foundry:init in it.", None
-    if not os.path.isfile(os.path.join(path, ".claude", "foundry", "config.json")):
+    if not repos.ready(path):
         return "This repo is not set up. Run /foundry:init in it.", None
     try:
         p = subprocess.run([claude(), "--bg", "/foundry:next " + ref], cwd=path, env=clean_env(),
@@ -290,13 +317,20 @@ def handler(port, read_only):
                 return self.reply(200, {"items": view(sessions), "token": token, "max": MAX_START})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
+            if path == "/api/plugin":
+                return self.reply(200, plugin())
+            if path == "/api/repos":
+                return self.reply(200, [{"name": n, "ready": repos.ready(p)} for n, p in sorted(repos.paths().items())])
             return self.file(path)
 
         do_HEAD = do_GET
 
         def file(self, path):
-            name, job_file = path.lstrip("/") or "index.html", False
-            if name in ("index.html", "backlog.html", "metrics.html"):
+            name, job_file = path.lstrip("/") or "index", False
+            page = name[:-5] if name.endswith(".html") else name  # .html: addresses from before 0.10.0
+            if page in ("index", "board", "backlog", "metrics"):
+                full = os.path.join(PAGES, page + ".html")
+            elif re.fullmatch(r"(css/[a-z]+\.css|js/[a-z]+\.js)", name):
                 full = os.path.join(PAGES, name)
             elif name in ("board.json", "metrics.json"):
                 full = os.path.join(backlog.home(), name)
@@ -311,7 +345,7 @@ def handler(port, read_only):
                     data = f.read()
             except (OSError, ValueError):
                 return self.reply(404, {"error": "not found"})
-            kind = mimetypes.guess_type(full)[0] or "text/plain"
+            kind = "text/javascript" if name.endswith(".js") and not job_file else mimetypes.guess_type(full)[0] or "text/plain"
             if job_file and kind not in ("application/json", "image/png", "image/jpeg", "image/gif", "image/webp"):
                 kind = "text/plain"  # a job's HTML or SVG is shown as source, never run where it could press start
             self.reply(200, data, kind, sandbox=job_file)

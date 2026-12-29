@@ -1,0 +1,114 @@
+:root{--cw:248px;--other:#5d6670;--r0:#1f5a8c;--r1:#8b3a26;--r2:#5d5e6b;--r3:#2f6b3a;--done:#5a5d61}
+[data-theme=dark]{--other:#9aa4ae;--r0:#245f93;--r1:#8a3b28;--r2:#585a69;--r3:#2f6a3b}
+/* Container Yard: stages are painted bays on the yard floor; each job is a corrugated container
+   with a stencilled box number and a white manifest placard. Containers wear their repo's paint
+   (repo also written on the door). A yellow box is your call; striped door bars mean escalated. */
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;color:var(--ink);font:14px/1.3 var(--sc);-webkit-font-smoothing:antialiased;
+ background:radial-gradient(var(--ground2) 1px,transparent 1.5px) 0 0/7px 7px,var(--ground)}
+
+.where{flex-direction:column;align-items:flex-start!important;justify-content:center;gap:2px;font:600 11px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--gate-dim)}
+#pos{font:700 15px var(--mono);letter-spacing:0;text-transform:none;color:var(--gate-ink)}
+#pos b{font-weight:700}
+#live{display:flex;flex-direction:column;font:400 11px var(--mono);color:var(--gate-dim);line-height:1.3}
+#live .lv{font:700 11px var(--sc);letter-spacing:.16em;text-transform:uppercase;color:var(--gate-ink)}
+#live[data-s=off] .lv{color:var(--gate);background:var(--you);padding:0 4px;align-self:flex-start}
+#none{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:4;max-width:44ch;padding:18px 22px;background:var(--placard);border:2px solid var(--ink);font:500 15px/1.4 var(--sc);text-align:center}
+#none code{font:700 13px var(--mono)}
+
+/* yard: painted bay lines, bay number stencilled on the ground */
+#yard{position:relative;flex:1;min-height:0}
+#board{height:100%;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scroll-padding-inline:56px}
+#board:focus-visible{outline-offset:-3px}
+#cols{display:flex;height:100%;width:max-content;padding:0 56px}
+.col{flex:0 0 var(--cw);width:var(--cw);display:flex;flex-direction:column;min-height:0;scroll-snap-align:start;border-left:3px dashed var(--paint);padding:0 12px}
+.col:last-child{border-right:3px dashed var(--paint)}
+.ch{flex:none;display:flex;align-items:flex-end;gap:10px;padding:14px 2px 10px;border-bottom:3px solid var(--paint)}
+.ch .no{font:400 40px/.8 var(--stc);color:var(--dim)}
+.ch h2{font:700 17px/1 var(--sc);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .n{margin-left:auto;font:700 13px var(--mono);color:var(--dim)}
+.has-you .ch{border-bottom-color:var(--you)}
+.cb{flex:1;min-height:0;overflow-y:auto;padding:14px 0;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
+
+/* container: corrugated walls, corner castings, stencilled number, a manifest placard */
+.card{--rp:var(--r2);--box:var(--rp);--box-ink:#fff;position:relative;display:block;width:100%;padding:6px 8px 8px;color:var(--ink);border-radius:1px;
+ background:linear-gradient(90deg,rgb(0 0 0/.35) 0 6px,transparent 6px calc(100% - 6px),rgb(0 0 0/.35) 0),repeating-linear-gradient(90deg,var(--box) 0 5px,color-mix(in srgb,var(--box) 82%,#000) 5px 8px);
+ box-shadow:0 3px 0 rgb(0 0 0/.25)}
+.card::before,.card::after{content:"";position:absolute;width:8px;height:8px;background:rgb(0 0 0/.55);top:0}
+.card::before{left:0}.card::after{right:0}
+.card:hover{box-shadow:0 3px 0 rgb(0 0 0/.25),0 0 0 2px var(--ink)}
+.card:active{transform:translateY(2px);box-shadow:0 1px 0 rgb(0 0 0/.25)}
+.r-0{--rp:var(--r0)}.r-1{--rp:var(--r1)}.r-2{--rp:var(--r2)}.r-3{--rp:var(--r3)}
+.no2{display:flex;align-items:baseline;gap:8px;white-space:nowrap;padding:0 4px 5px;color:var(--box-ink);text-shadow:0 1px 0 rgb(0 0 0/.4)}
+.no2 .bx{font:400 19px/1 var(--stc);letter-spacing:.04em}
+.no2 .rp{min-width:0;font:700 12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.no2 .ag{margin-left:auto;font:700 12px var(--mono)}
+.pl{display:block;padding:7px 9px 8px;background:var(--placard);border-radius:1px;--cp-bg:var(--ink);--cp-fg:var(--placard)}
+.t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:700 17px/1.15 var(--sc)}
+.kv{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;font:400 11px/1.5 var(--mono);color:var(--dim)}
+.kv .hot{font-weight:700;color:var(--alarm);letter-spacing:.08em}
+.kv .rev{font-weight:700;letter-spacing:.08em}
+.m{display:block;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font:500 14px/1.25 var(--sc);color:var(--dim);text-wrap:pretty}
+.rds{display:flex;flex-direction:column;gap:3px;margin-top:7px}
+.rd{display:flex;align-items:center;gap:2px}
+.rn{width:24px;font:700 10px var(--mono);color:var(--dim)}
+.chip{width:18px;height:16px;display:grid;place-items:center;font:700 10px/1 var(--mono)}
+.c-p{background:var(--cp-bg);color:var(--cp-fg)}
+.c-x{background:repeating-linear-gradient(45deg,transparent 0 2px,color-mix(in srgb,var(--alarm) 30%,transparent) 2px 4px);border:2px solid var(--alarm);color:var(--alarm)}
+.c-r{border:2px dashed var(--dim);color:var(--ink)}
+.c-n{color:var(--dim)}
+.iv{display:block;margin-top:6px;font:700 11px var(--mono);color:var(--ink)}
+
+/* your call: the box is yellow, the placard says so */
+.k-you{--box:var(--you);--box-ink:var(--you-ink);box-shadow:0 4px 0 var(--you-ink),0 0 0 2px var(--you-ink)}
+.k-you .no2{text-shadow:none}
+.k-you .pl{border:2px solid var(--you-ink)}
+.call{display:block;margin:-7px -9px 7px;padding:4px 9px;background:var(--you-ink);color:var(--you);font:400 14px/1.1 var(--stc);letter-spacing:.1em}
+.k-you .m{border-top:0;padding-top:0;font:700 15px/1.25 var(--sc);color:var(--ink)}
+.s-escalated .call{background:repeating-linear-gradient(-45deg,var(--you-ink) 0 8px,var(--alarm) 8px 16px)}
+.s-escalated .call span{background:var(--you-ink);padding:0 5px}
+/* someone else: parked, sealed, faded */
+.k-other .pl{border-left:6px solid var(--other)}
+.k-other .m b{display:inline-block;font:700 11px var(--mono);letter-spacing:.06em;padding:0 4px;margin-right:5px;color:var(--placard);background:var(--other)}
+/* done: paint weathered to a dark neutral grey, a hint of the repo livery left; white stencil stays >= 6:1 */
+.done .card{--box:color-mix(in srgb,var(--rp) 25%,var(--done))}
+[data-theme=dark] .done .card{--box:color-mix(in srgb,var(--r2) 55%,var(--ground))}
+.done .card{background:linear-gradient(90deg,rgb(0 0 0/.25) 0 6px,transparent 6px calc(100% - 6px),rgb(0 0 0/.25) 0),var(--box);box-shadow:none}
+.done .t{font-size:15px}
+.s-abandoned .t{text-decoration:line-through;color:var(--dim)}
+
+/* consolidated shipment: a bill of lading, not a box */
+.grp{display:block;width:100%;padding:9px 10px;background:var(--placard);border:1.5px solid var(--ink);border-radius:1px;box-shadow:4px 4px 0 var(--line)}
+.grp:hover{box-shadow:4px 4px 0 var(--dim)}
+.grp .gh{display:flex;justify-content:space-between;font:700 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;border-bottom:1.5px solid var(--ink);padding-bottom:5px}
+.grp .gh .ag{text-transform:none}
+.grp .t{margin-top:5px;font-size:16px}
+.grp .kv{margin-bottom:6px}
+.grp .tb{display:block;font:400 11px var(--mono)}
+.grp .tr{display:grid;grid-template-columns:30px 1fr auto;gap:6px;align-items:baseline;padding:3px 0;border-top:1px dotted var(--dim)}
+.grp .tr>:nth-child(2){color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grp .tr>:last-child{font:700 13px var(--sc)}
+.grp .tr.you>:last-child span{background:var(--you);color:var(--you-ink);padding:0 4px}
+.empty{padding:22px 10px;text-align:center;border:2px dashed var(--line);font:600 13px var(--sc);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.empty small{display:block;margin-top:3px;font:400 11px var(--mono);letter-spacing:0;text-transform:none}
+
+/* straddle carriers: big edge buttons over a fade, shown only toward more yard */
+.edge{position:absolute;top:0;bottom:0;width:48px;z-index:3;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s}
+.edge.l{left:0;background:linear-gradient(90deg,color-mix(in srgb,var(--ground) 85%,transparent),transparent)}
+.edge.r{right:0;background:linear-gradient(-90deg,color-mix(in srgb,var(--ground) 85%,transparent),transparent)}
+#yard.can-l .edge.l,#yard.can-r .edge.r{opacity:1;pointer-events:auto}
+.nav{width:40px;height:88px;display:grid;place-items:center;background:var(--gate);color:var(--gate-ink);font:700 20px var(--mono);border-radius:2px;box-shadow:0 3px 0 rgb(0 0 0/.3)}
+.nav:hover{background:var(--ink);color:var(--ground)}
+/* manifest reader: a job's files */
+#reader{margin:auto;width:min(1040px,94vw);height:min(760px,88vh);padding:0;border:2px solid var(--ink);border-radius:2px;background:var(--placard);color:var(--ink)}
+#reader::backdrop{background:rgb(0 0 0/.5)}
+.rh{display:flex;align-items:center;justify-content:space-between;gap:12px;height:52px;padding:0 10px 0 16px;background:var(--gate);color:var(--gate-ink)}
+.rh h2{font:400 22px/1 var(--stc);letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rses{margin-left:auto;font:400 13px var(--mono);user-select:all}
+#rclose,#rfiles button{height:34px;padding:0 12px;border:1.5px solid currentColor;border-radius:2px;font:600 13px var(--sc);letter-spacing:.06em}
+.rb{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);height:calc(100% - 52px)}
+#rfiles{display:flex;flex-direction:column;gap:4px;padding:10px;overflow:auto;border-right:1.5px solid var(--line)}
+#rfiles button{text-align:left;border-color:var(--line);font:400 12px var(--mono);letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+#rfiles button[aria-current=true]{border-color:var(--ink);font-weight:700;background:var(--ground)}
+#rtext{margin:0;padding:14px 16px;overflow:auto;white-space:pre-wrap;font:13px/1.55 var(--mono)}
+@media (max-width:700px){.rb{grid-template-columns:1fr;grid-template-rows:auto 1fr}#rfiles{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1.5px solid var(--line)}}
