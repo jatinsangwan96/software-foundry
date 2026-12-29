@@ -3,7 +3,6 @@ name: new
 description: Start a foundry job in the current repo from a request, and drive it through spec, design, build, verify, review and approval to a pull request, stopping for you at the plan, merge and deploy.
 argument-hint: "[--hotfix] [--research] [--tag @a,@b] [--later] <request>"
 disable-model-invocation: true
-model: sonnet
 ---
 
 # /foundry:new

@@ -3,7 +3,6 @@ name: metrics
 description: Collect foundry's token, cost and context measurements from the session logs and open the metrics page. It shows cost per job by phase and by plugin version, context per agent, and each job's runs and rounds.
 argument-hint: ""
 disable-model-invocation: true
-model: sonnet
 ---
 
 # /foundry:metrics
