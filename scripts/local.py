@@ -399,7 +399,9 @@ def run(state, job, chosen, urls, port, taken):
         own = os.path.join(root(), job["id"], "vite-linked.mjs")
         shutil.copyfile(os.path.join(HERE, "vite-linked.mjs"), own)
         values["vite_config"] = "--config " + shlex.quote(own)
-        env["FOUNDRY_LINKED"] = json.dumps({"root": tree(job), "cache": os.path.join(root(), job["id"], "vite-cache"), "packages": linked})
+        # Vite plugins leave a node_modules folder alone; anywhere else they compile every library again.
+        cache = os.path.join(root(), job["id"], "node_modules", ".vite")
+        env["FOUNDRY_LINKED"] = json.dumps({"root": tree(job), "cache": cache, "packages": linked})
     cwd = tree(job)
     if local.get("cwd") == "empty":
         cwd = os.path.join(root(), job["id"], "empty")

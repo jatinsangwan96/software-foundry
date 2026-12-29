@@ -17,7 +17,8 @@ const manifest = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir,
 const app = manifest(root), direct = {...app.dependencies, ...app.devDependencies};
 
 /* What the app has too must come from the app, or there are two of it: two Reacts, two copies of a
-   shared class. What a linked package really imports is read from its built files, because Vite does
+   shared class. The linked ones count too: an installed package that Vite bundled asks for them from its
+   cache, where they are not. What a linked package really imports is read from its built files, because Vite does
    not look for older (CommonJS) modules behind a package it was told to leave alone. */
 const shared = new Set(), include = new Set();
 for (const [n, dist] of Object.entries(packages)) {
@@ -59,5 +60,5 @@ const linked = {
 
 export default vite.defineConfig(async env => {
   const own = await vite.loadConfigFromFile(env, undefined, root);
-  return vite.mergeConfig(own?.config || {}, {cacheDir: cache, plugins: [linked], optimizeDeps: {exclude: names, include: [...include]}, resolve: {dedupe: [...shared]}});
+  return vite.mergeConfig(own?.config || {}, {cacheDir: cache, plugins: [linked], optimizeDeps: {exclude: names, include: [...include]}, resolve: {dedupe: [...shared, ...names]}});
 });
