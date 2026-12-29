@@ -89,7 +89,7 @@ references/                    loop, drive, decision points, config schema, git 
 dashboard/index.html           the board
 dashboard/metrics.html         the metrics page
 scripts/board.py               the one writer of job.json and board.json
-scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, abandon
+scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, close, abandon
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
 
