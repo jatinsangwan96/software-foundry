@@ -372,6 +372,7 @@ def run(state, job, chosen, urls, port, taken):
     values = {"worktree": tree(job), "port": port}
     seconds = local.get("timeout") or 120
     env = environment(local, {**values, **{h["name"] + ".port": "" for h in local.get("helpers") or []}})
+    os.makedirs(os.path.join(root(), job["id"]), mode=0o700, exist_ok=True)
     linked = prepare(job, chosen)
     if local.get("build"):
         build(job, local, env)
