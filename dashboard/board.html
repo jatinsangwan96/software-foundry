@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foundry board</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="Foundry board: every job, every stage, what waits on you.">
+<script>document.documentElement.dataset.theme=localStorage.getItem("foundry-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Saira+Condensed:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/board.css">
+<script type="module" src="/js/board.js"></script>
+</head>
+<body>
+<header class="top">
+ <a class="mark" href="/">Foundry</a><h1 class="here">Job yard <small>Board</small></h1>
+ <div class="cnt" aria-label="Counts">
+  <div><b id="cOpen">0</b>Open</div>
+  <div class="you"><b id="cYou">0</b>Your call</div>
+  <div><b id="cOther">0</b>On someone else</div>
+ </div>
+ <div class="where">In view<span id="pos" aria-live="polite"></span></div>
+ <div class="ctl"><div id="filter"></div><span id="live" role="status"></span></div>
+ <nav class="pages" id="pages" aria-label="Foundry pages"></nav>
+</header>
+<div id="yard">
+ <p id="none" hidden>No jobs yet. Run <code>/foundry:init</code> in a repo, then <code>/foundry:new &lt;request&gt;</code>.</p>
+ <div class="edge l"><button type="button" class="nav" id="prev" aria-label="Scroll bays left">&lsaquo;</button></div>
+ <div id="board" tabindex="0" role="region" aria-label="Container yard, 11 bays, scrolls sideways; shift + wheel or arrow keys"><div id="cols"></div></div>
+ <div class="edge r"><button type="button" class="nav" id="next" aria-label="Scroll bays right">&rsaquo;</button></div>
+</div>
+<dialog id="reader" aria-labelledby="rtitle">
+ <header class="rh"><h2 id="rtitle"></h2><code id="rses" title="Run this in a terminal to open the session"></code><button type="button" id="rclose">Close</button></header>
+ <div class="rb"><nav id="rfiles" aria-label="Job files"></nav><pre id="rtext"></pre></div>
+</dialog>
+</body>
+</html>
