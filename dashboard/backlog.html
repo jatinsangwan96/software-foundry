@@ -87,11 +87,11 @@ const vis = () => {
 };
 function end(d) {
   const attach = d.session ? `<code>claude attach ${esc(d.session)}</code>` : "";
-  if (busy.has(d.ref) || d.status === "starting") return `<div class="st"><b>Starting…</b></div>`;
+  if (busy.has(d.ref) || d.status === "starting") return `<div class="st"><b>Starting…</b>${attach}</div>`;
   if (d.status === "waiting") return `<div class="st"><b>Waiting for you</b>${attach}</div>`;
   if (d.status === "job") return `<div class="st"><b>Job ${esc(d.job)} started</b><small><a href="index.html">See it on the board</a></small>${attach}</div>`;
   if (d.status === "closed") return `<div class="st"><b>Closed</b><small>${esc(d.error)}</small></div>`;
-  if (d.status === "taken") return `<div class="st"><b>Taken</b><small>Another session took it. If none is running:</small><code>/foundry:next ${esc(d.ref)}</code></div>`;
+  if (d.status === "taken") return `<div class="st"><b>Taken</b><small>A session took it but has made no job yet. If none is running it:</small><code>/foundry:next ${esc(d.ref)}</code>${attach}</div>`;
   if (d.status === "failed") return `<div class="st bad"><b>Did not start</b><small>${esc(d.error)} <button type="button" data-go="${esc(d.ref)}">Try again</button></small>${attach}</div>`;
   return `<button type="button" class="go" data-go="${esc(d.ref)}">Start the job</button>`;
 }

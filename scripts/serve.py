@@ -15,7 +15,11 @@ Starting a job runs `claude --bg "/foundry:next <ref>"` in the repo's main check
 so carries refs and nothing else, and is taken only from foundry's own page: the Host and Origin
 must be this server's, and the token must be the one this run gave the page. Another website open
 in the browser can therefore not start a job, nor read the board.
+
+A request that a session has taken is never put back from here, because that session may be making
+its job right now. Until then a second start is harmless: only one session can take a request.
 """
+import fcntl
 import http.server
 import json
 import mimetypes
@@ -44,6 +48,7 @@ PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
 MAX_START = 20                     # jobs one click may start
 KEEP = 24 * 3600                   # seconds a started request stays on the page
+BLIND = 600                        # seconds a session counts as running while its state cannot be read
 SETTLE = 30                        # seconds a new session gets before it counts as gone
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
 # What a Claude session leaves in the environment of the commands it runs. A job is not its child.
@@ -121,8 +126,11 @@ class Sessions:
 
 
 def running(s, live):
-    if live is None or time.time() - s["at"] < SETTLE:
+    age = time.time() - s["at"]
+    if age < SETTLE:
         return True
+    if live is None:
+        return age < BLIND
     a = live.get(s["session"])
     return bool(a) and a.get("state") not in ("done", "failed", "stopped")
 
@@ -168,15 +176,16 @@ def view(sessions):
             row.update(status="job", job=job.get("id"))
         elif closed:
             row.update(status="closed", error=i["after"][len(" → closed: "):])
-        elif s and s.get("error"):
-            row.update(status="failed", error=s["error"])
-        elif s and (not s.get("session") or running(s, live)):
-            waits = known and live and (live[s["session"]].get("status") == "waiting")
-            row["status"] = "waiting" if waits else "starting"
-        elif s and recent:
-            row.update(status="failed", error="Its session ended before a job was created.")
+        elif s and not s.get("error") and (not s.get("session") or running(s, live)):
+            a = live[s["session"]] if known and live else {}
+            row["status"] = "waiting" if a.get("status") == "waiting" or a.get("state") == "blocked" else "starting"
         elif i["state"] == "taken":
             row["status"] = "taken"
+        elif s and s.get("error"):
+            row.update(status="failed", error=s["error"])
+        elif s and recent:
+            row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
+                       else "Its session ended before a job was created.")
         out.append(row)
     return out
 
@@ -197,7 +206,7 @@ def start(refs, sessions):
         for i in b.items():
             if i["ref"] not in items or i["state"] == "open":
                 items[i["ref"]] = i
-    known, by_ref, before = repos.paths(), jobs(), sessions.get()
+    known, by_ref = repos.paths(), jobs()
 
     def one(ref):
         item = items.get(ref)
@@ -205,8 +214,8 @@ def start(refs, sessions):
             return "It is no longer in the backlog."
         if ref in by_ref or item["state"] == "done":
             return "It already has a job."
-        if item["state"] == "taken" and ref not in before:
-            return "Another session has taken it."  # it may be starting it right now
+        if item["state"] == "taken":
+            return "A session has already taken it."
         if not sessions.claim(ref):
             return "It is already starting."
         error, session = None, None
@@ -227,18 +236,13 @@ def launch(ref, item, known):
         return "Foundry does not know this repo. Run /foundry:init in it.", None
     if not os.path.isfile(os.path.join(path, ".claude", "foundry", "config.json")):
         return "This repo is not set up. Run /foundry:init in it.", None
-    if item["state"] == "taken":  # by the session this page started, which ended before it made a job
-        try:
-            backlog.change(ref, " ")
-        except SystemExit:
-            return "It is taken and could not be put back.", None
     try:
         p = subprocess.run([claude(), "--bg", "/foundry:next " + ref], cwd=path, env=clean_env(),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
         return "The claude command was not found.", None
     except subprocess.TimeoutExpired:
-        return "Claude did not answer in 60 seconds.", None
+        return "Claude did not answer in 60 seconds. It may still start.", None
     m = re.search(r"backgrounded\W+([0-9a-z]{6,})", p.stdout)
     if p.returncode or not m:
         said = (p.stderr or p.stdout).strip().splitlines()
@@ -259,7 +263,7 @@ def handler(port, read_only):
         def log_message(self, *a):
             pass
 
-        def reply(self, code, body, kind="application/json"):
+        def reply(self, code, body, kind="application/json", sandbox=False):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith(("text/", "application/json")) else ""))
@@ -268,6 +272,8 @@ def handler(port, read_only):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            if sandbox:
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -289,7 +295,7 @@ def handler(port, read_only):
         do_HEAD = do_GET
 
         def file(self, path):
-            name = path.lstrip("/") or "index.html"
+            name, job_file = path.lstrip("/") or "index.html", False
             if name in ("index.html", "backlog.html", "metrics.html"):
                 full = os.path.join(PAGES, name)
             elif name in ("board.json", "metrics.json"):
@@ -299,15 +305,16 @@ def handler(port, read_only):
                 full = os.path.realpath(os.path.join(backlog.home(), name))
                 if not full.startswith(root + os.sep):
                     return self.reply(404, {"error": "not found"})
+                job_file = True
             try:
                 with open(full, "rb") as f:
                     data = f.read()
             except (OSError, ValueError):
                 return self.reply(404, {"error": "not found"})
             kind = mimetypes.guess_type(full)[0] or "text/plain"
-            if name.startswith("jobs/") and kind == "text/html":
-                kind = "text/plain"  # a job's mockup is shown as source here, never run beside the start button
-            self.reply(200, data, kind)
+            if job_file and kind not in ("application/json", "image/png", "image/jpeg", "image/gif", "image/webp"):
+                kind = "text/plain"  # a job's HTML or SVG is shown as source, never run where it could press start
+            self.reply(200, data, kind, sandbox=job_file)
 
         def do_POST(self):
             self.close_connection = True
@@ -347,8 +354,9 @@ def run(port, read_only=False):
 
 def health(port):
     """What answers on the port: foundry's health, {} for anything else, None for nothing."""
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a proxy cannot reach this machine
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/health" % port, timeout=2) as r:
+        with direct.open("http://127.0.0.1:%d/api/health" % port, timeout=2) as r:
             data = json.loads(r.read())
             return data if isinstance(data, dict) and data.get("app") == "foundry" else {}
     except urllib.error.URLError as e:
@@ -386,6 +394,17 @@ def end(port):
     return pid
 
 
+def one_at_a_time(command):
+    """Two sessions may start or stop the server at once; the second waits and sees the first's result."""
+    def locked(port):
+        os.makedirs(backlog.home(), exist_ok=True)
+        with open(os.path.join(backlog.home(), "serve.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            command(port)
+    return locked
+
+
+@one_at_a_time
 def cmd_start(port):
     url = "http://127.0.0.1:%d/" % port
     now = health(port)
@@ -396,7 +415,6 @@ def cmd_start(port):
         end(port)
         if health(port) is not None:
             sys.exit("serve.py: port %d is held by something /foundry:board did not start; it was left alone" % port)
-    os.makedirs(backlog.home(), exist_ok=True)
     p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", str(port)], cwd=backlog.home(), env=clean_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with open(pid_file(port), "w") as f:
@@ -412,6 +430,7 @@ def cmd_start(port):
     sys.exit("serve.py: it did not start on port %d; to see why, run: %s %s run %d" % (port, sys.executable, os.path.abspath(__file__), port))
 
 
+@one_at_a_time
 def cmd_stop(port):
     stopped = end(port)
     if health(port) is not None:

@@ -8,6 +8,7 @@
   backlog.md                     intake queue, changed only through scripts/backlog.py (see intake/backlog.md)
   backlog.lock                   held by the backlog script while it writes
   board.pid                      process ID of the page server, so /foundry:board stop ends only that process
+  serve.lock                     held while the page server is started or stopped
   repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
   sessions.json                  {backlog ref: the Claude session started for it}, written by scripts/serve.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
