@@ -7,9 +7,10 @@
   board.json                     summary of every job (the orchestrator writes it, the dashboard reads it)
   backlog.md                     intake queue, changed only through scripts/backlog.py (see intake/backlog.md)
   backlog.lock                   held by the backlog script while it writes
-  index.html                     dashboard, copied from the plugin by /foundry:board
-  board.pid                      process ID of the board's server, so /foundry:board stop ends only that process
-  metrics.html                   metrics page, copied from the plugin by /foundry:board and /foundry:metrics
+  board.pid                      process ID of the page server, so /foundry:board stop ends only that process
+  serve.lock                     held while the page server is started or stopped
+  repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
+  sessions.json                  {backlog ref: the Claude session started for it}, written by scripts/serve.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)

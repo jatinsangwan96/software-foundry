@@ -65,7 +65,7 @@ Cost is an estimate at API list prices, the same for every version, so versions 
 | `/foundry:backmerge` | Merges production back into the integration branch |
 | `/foundry:abandon <id>` | Stops a job and runs its retro |
 | `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
-| `/foundry:board` | Opens the local board at `http://127.0.0.1:48484` |
+| `/foundry:board` | Opens the local board at `http://127.0.0.1:48484`, with the backlog page beside it: every open request, its source, and a button to start one or several as parallel jobs |
 | `/foundry:metrics` | Collects token, cost and context measurements and opens the metrics page beside the board |
 
 ## What foundry writes where
@@ -87,9 +87,12 @@ agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
                                preview, review jobs, intake/backlog, notify/slack
 dashboard/index.html           the board
+dashboard/backlog.html         the backlog page
 dashboard/metrics.html         the metrics page
 scripts/board.py               the one writer of job.json and board.json
 scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, close, abandon
+scripts/serve.py               serves the pages on this machine and starts jobs from the backlog page
+scripts/repos.py               where each repo set up for foundry lives
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
 

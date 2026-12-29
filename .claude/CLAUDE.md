@@ -20,9 +20,11 @@ installed at user scope as `foundry@jatinsangwan`.
 | `skills/<command>/SKILL.md` | One skill per `/foundry:<command>`; all user-only (`disable-model-invocation`). |
 | `agents/foundry-*.md` | The stage agents, dispatched by the skills. |
 | `references/` | The contracts the skills and agents follow: loop, drive, decision points, config and board schemas, git safety, intake and notify adapters. |
-| `dashboard/` | The board page and the metrics page, served by one local server. |
+| `dashboard/` | The board, backlog and metrics pages, served by `scripts/serve.py`. |
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
+| `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
+| `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.
@@ -35,6 +37,11 @@ installed at user scope as `foundry@jatinsangwan`.
   the viewport or how many jobs a column holds. When the columns don't fit, the board scrolls
   sideways in its own container, with a visible affordance and keyboard and shift+wheel support;
   the header never scrolls sideways.
+
+## The backlog (`dashboard/backlog.html`)
+
+- **One flat list, no sections.** Every open request is a row. Its source (by hand, Slack, GitHub
+  Issues, …) is a value in a column and a filter, so a new intake never changes the layout.
 
 ## Runtime state (not in this repo)
 
