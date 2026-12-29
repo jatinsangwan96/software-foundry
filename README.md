@@ -67,7 +67,7 @@ How a repo runs locally is said in that repo's own config (`local` in `reference
 
 ## Requests from Slack
 
-`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. Nothing starts by itself: you start it from the backlog page.
+`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a feature, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. Nothing starts by itself: you start it from the backlog page.
 
 The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
 

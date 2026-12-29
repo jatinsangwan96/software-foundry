@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "BOT_NAME",
-    "description": "Tag me on a bug, an issue, a change or a pull request, and it goes into the backlog."
+    "description": "Tag me on a bug, an issue, a feature, a change or a pull request, and it goes into the backlog."
   },
   "features": {
     "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
