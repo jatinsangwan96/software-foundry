@@ -65,6 +65,12 @@ A request does not have to name a repo. When the work needs more than one pull r
 
 How a repo runs locally is said in that repo's own config (`local` in `references/config-schema.md`). Foundry only starts what it says, on free ports, waits until it answers, passes each address on, and stops it all again. A linked package needs no change in `package.json`; for Vite apps foundry brings a small config that makes linked React packages work.
 
+## Requests from Slack
+
+`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. Nothing starts by itself: you start it from the backlog page.
+
+The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
+
 ## Commands
 
 | Command | Does |
@@ -108,6 +114,8 @@ scripts/serve.py               serves the pages on this machine and starts jobs 
 scripts/parts.py               creates and starts the parts of a job, and says what each may do next
 scripts/local.py               runs a job's parts together on this machine; vite-linked.mjs is its Vite config
 scripts/sessions.py            starts background Claude sessions; used by serve.py and parts.py
+scripts/listen_slack.py        the Slack listener: hears, fetches and replies
+scripts/intake.py              turns a chat message into backlog lines, for any listener
 scripts/repos.py               where each repo set up for foundry lives
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```
@@ -117,7 +125,7 @@ scripts/metrics.py             collects measurements from the session logs into 
 1. Pilot: one repo, the full loop, release, back-merge, backlog, board and retro
 2. Range: a repo with no UI, a package, a repo with no rules
 3. Several repos: parts, tried together locally, landed in order; then a warning when a release goes out of order
-4. GitHub Issues intake; scheduled runs with no one watching
+4. GitHub Issues intake; requests that start with no one watching
 5. Model adapters for other providers
 
 MIT licensed.

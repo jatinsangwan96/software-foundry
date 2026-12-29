@@ -30,4 +30,4 @@ Foundry changes the file only through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/bac
 | **close** it when it can never start | `backlog.py close <ref> "<why>"` |
 | **abandon**: its job was abandoned | `backlog.py abandon <id>` |
 
-A new intake source, such as a chat app or GitHub Issues, adds its requests here with a `--ref` made from the source's own id. Adding the same ref twice changes nothing, so a repeated delivery is harmless.
+Requests from a chat arrive through `chat.md`. Any other source, such as GitHub Issues, adds its requests here with a `--ref` made from the source's own id. Adding the same ref twice changes nothing, so a repeated delivery is harmless.

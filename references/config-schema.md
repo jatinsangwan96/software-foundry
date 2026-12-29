@@ -14,6 +14,7 @@
   "local": { "run": "…", "url": "…", "uses": {} },
   "publish": { "workflow": "publish.yml", "check": "npm view my-package@{version} version" },
   "account": null,
+  "intake": { "names": [], "slack": { "channels": [] } },
   "deploy": { "dev": "deploy-dev.yml", "prod": "deploy-prod.yml" },
   "design": true,
   "models": { "review-code": "opus" },
@@ -40,6 +41,7 @@
 | `preview` | how to run the app for the ux/ui reviewers and the verifier's criteria checks: `command` and `url`, where `{port}` gives each job its own port from `port_range` (default `4100-4199`); see `preview.md` | reviewers work from the diff and the mockup only, and say so |
 | `local` | how the repo runs next to other repos of the same job, and how it is pointed at them; § local | `preview` is used, and the part is pointed at nothing |
 | `publish` | for a package that other repos install: `workflow`, the GitHub Actions file to run after a merge (leave out when merging publishes it), and `check`, a command that succeeds once `{version}` can be installed | the user is told to publish, and asked when it is done |
+| `intake` | how requests from a chat find this repo: other `names` people use for it, and per chat the `channels` that are about it (`intake/chat.md`) | the repo's own name and pull request addresses |
 | `account` | the GitHub login to use for this repo, when it is not the machine's active one (git-safety § Identity) | the active account |
 | `deploy` | GitHub Actions workflow file per target, run with `gh workflow run <file> --ref <branch>` | deploy stops are skipped, and the job reports "no deploy configured" |
 | `design` | whether the design stage may run | `true` |

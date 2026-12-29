@@ -27,6 +27,8 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
 | `scripts/sessions.py` | Starts background Claude sessions, for `serve.py` and `parts.py`. |
+| `scripts/intake.py` | Turns a chat message into backlog lines: sorts it with a model call that has no tools, finds the repo from what is written. Knows no chat in particular. |
+| `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 

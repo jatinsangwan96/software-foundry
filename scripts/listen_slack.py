@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Listen to one Slack bot, and add what it is tagged on to the backlog (references/intake/slack.md).
+
+  listen_slack.py manifest <name>   print the app manifest to create the bot from
+  listen_slack.py setup             install Slack's library beside foundry's data (a pinned version)
+  listen_slack.py tokens            ask for the bot's two tokens and keep them in the macOS Keychain.
+                                    Run it in your own terminal: they are typed unseen, and never pass
+                                    through a chat, a file or a command line
+  listen_slack.py start | stop      keep it running in the background, from login on (macOS), or stop it
+  listen_slack.py status            whether it runs, as which bot, in which channels, and what waits
+  listen_slack.py run               listen in the foreground
+
+It holds one outgoing connection, so nothing on this machine can be reached from outside. It hears a
+message that tags the bot, a direct message to it, and the "Send to the backlog" shortcut. Each one is
+written to disk before Slack is told it arrived. On connecting it looks back for tags it missed.
+Its log, ~/.claude/foundry/listen-slack.log, never holds a token or anyone's words.
+"""
+import datetime
+import getpass
+import html
+import json
+import logging
+import os
+import plistlib
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import board  # noqa: E402
+import intake  # noqa: E402
+import repos  # noqa: E402
+import sessions  # noqa: E402
+
+LIBRARY = "slack_sdk==3.53.0 --hash=sha256:6f888678c026d06872d583b3b3cfc9f069b4431fbca1e97f953f50fd6d7ae6bb\n"
+API = "https://slack.com/api/"
+SERVICE = "foundry-slack"
+LABEL = "foundry.listen-slack"
+TOKENS = {"bot": "xoxb-", "app": "xapp-"}
+LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
+PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+MAX_PICTURE = 10 * 1024 * 1024
+log = logging.getLogger("foundry")
+
+
+def path(*parts):
+    return os.path.join(board.home(), *parts)
+
+
+def venv():
+    return path("slack-venv", "bin", "python")
+
+
+# ---- tokens ----
+
+def token(kind):
+    t = os.environ.get("FOUNDRY_SLACK_%s_TOKEN" % kind.upper())
+    if not t and sys.platform == "darwin":
+        t = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", kind, "-w"], capture_output=True, text=True).stdout.strip()
+    return t or None
+
+
+def cmd_tokens():
+    if sys.platform != "darwin":
+        sys.exit("listen_slack.py: no Keychain here. Set FOUNDRY_SLACK_BOT_TOKEN and FOUNDRY_SLACK_APP_TOKEN for the listener's own process")
+    if not sys.stdin.isatty():
+        sys.exit("listen_slack.py: run this in your own terminal, so the tokens are typed unseen")
+    for kind, says in (("bot", "Bot token (OAuth & Permissions, starts with xoxb-): "), ("app", "App token (Basic Information, App-Level Tokens, starts with xapp-): ")):
+        t = getpass.getpass(says).strip()
+        if not re.fullmatch(re.escape(TOKENS[kind]) + r"[A-Za-z0-9-]{10,}", t):
+            sys.exit("That is not %s token: it starts with %s. Nothing was saved for it." % ("a bot" if kind == "bot" else "an app", TOKENS[kind]))
+        # Through standard input: a command line can be read by every program on the machine.
+        p = subprocess.run(["security", "-i"], input='add-generic-password -U -s %s -a %s -w "%s"\n' % (SERVICE, kind, t), capture_output=True, text=True)
+        if p.returncode or token(kind) != t:
+            sys.exit("The Keychain did not take it.")
+        print("saved")
+
+
+# ---- Slack ----
+
+def plain(text, bot):
+    """Slack's marked-up text as a person sees it, without the tag of the bot itself."""
+    text = re.sub(r"<@%s(\|[^>]*)?>" % re.escape(bot), "", text or "")
+    text = re.sub(r"<([#@!])([^|>]*)(?:\|([^>]*))?>", lambda m: (m.group(1) if m.group(1) != "!" else "@") + (m.group(3) or m.group(2)), text)
+    text = re.sub(r"<([^|>]+)\|([^>]*)>", lambda m: m.group(1) if m.group(2) in m.group(1) else "%s (%s)" % (m.group(2), m.group(1)), text)
+    text = re.sub(r"<([^>]+)>", r"\1", text)
+    return html.unescape(text).strip()
+
+
+def safe(text):
+    """Words going back to Slack: no one is tagged by them, and no link is made of them."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+class Bot:
+    def __init__(self):
+        from slack_sdk import WebClient
+        from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
+        self.web = WebClient(token=token("bot"), base_url=API, timeout=30)
+        self.web.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
+        me = self.web.auth_test()
+        self.id, self.name, self.team, self.bot_id = me["user_id"], me["user"], me["team_id"], me.get("bot_id")
+        self.people, self.places = {}, {}
+        self.new, self.work = path("inbox", "new"), queue.Queue()
+        os.makedirs(self.new, mode=0o700, exist_ok=True)
+
+    # -- hearing --
+
+    def wants(self, e):
+        """Whether an event is someone asking the bot for something."""
+        if e.get("bot_id") or e.get("user") in (None, self.id) or e.get("subtype") not in (None, "file_share", "thread_broadcast"):
+            return False
+        return e.get("type") == "app_mention" or e.get("channel_type") == "im" or "<@%s" % self.id in (e.get("text") or "")
+
+    def hear(self, e):
+        """Write it down first; the work comes after Slack has been told."""
+        name = "%s-%s.json" % (e["channel"], e["ts"])
+        if re.fullmatch(r"[A-Z0-9]+-[0-9.]+\.json", name) and not os.path.exists(os.path.join(self.new, name)):
+            intake.write(os.path.join(self.new, name), json.dumps({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask")}))
+        self.work.put(name)
+
+    def on_request(self, client, req):
+        from slack_sdk.socket_mode.response import SocketModeResponse
+        try:
+            if req.type == "events_api":
+                e = req.payload.get("event") or {}
+                if self.wants(e):
+                    self.hear(e)
+            elif req.type == "interactive" and req.payload.get("callback_id") == "foundry_send":
+                p = req.payload
+                m = p["message"]
+                self.hear({"channel": p["channel"]["id"], "ts": m["ts"], "thread_ts": m.get("thread_ts"), "user": m.get("user") or p["user"]["id"],
+                           "text": m.get("text"), "files": m.get("files"), "ask": p["user"]["id"]})
+        except Exception as x:  # not acknowledged: Slack sends it again
+            log.error("an event could not be kept: %s", type(x).__name__)
+            return
+        client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+
+    # -- working --
+
+    def person(self, user):
+        if user not in self.people:
+            try:
+                u = self.web.users_info(user=user)["user"]
+                shown = (u.get("profile") or {}).get("display_name") or u.get("real_name") or user
+                self.people[user] = shown + (" (from another company)" if u.get("team_id") != self.team else "")
+            except Exception:
+                return user
+        return self.people[user]
+
+    def place(self, channel):
+        if channel not in self.places:
+            c = self.web.conversations_info(channel=channel)["channel"]
+            self.places[channel] = None if c.get("is_im") or c.get("is_mpim") else "#" + c["name"]
+        return self.places[channel]
+
+    def pictures(self, e, key):
+        out = []
+        for n, f in enumerate((e.get("files") or [])[:5]):
+            url, kind = f.get("url_private_download") or "", f.get("mimetype")
+            if kind not in PICTURES or not url.startswith("https://files.slack.com/") or (f.get("size") or 0) > MAX_PICTURE:
+                continue
+            try:
+                r = urllib.request.Request(url, headers={"Authorization": "Bearer " + self.web.token})
+                with urllib.request.build_opener(Stay).open(r, timeout=30) as a:
+                    data = a.read(MAX_PICTURE + 1)
+                if len(data) > MAX_PICTURE or a.headers.get_content_type() != kind:
+                    continue
+                to = path("inbox", key, "%s-%d%s" % (e["ts"], n + 1, PICTURES[kind]))
+                os.makedirs(os.path.dirname(to), mode=0o700, exist_ok=True)
+                with open(to, "wb") as w:
+                    w.write(data)
+                out.append(to)
+            except OSError:
+                log.warning("a picture could not be fetched")
+        return out
+
+    def message(self, e):
+        root = e.get("thread_ts") or e["ts"]
+        key = "slack-%s-%s" % (e["channel"].lower(), root.replace(".", "-"))
+        before = []
+        if e.get("thread_ts"):
+            try:
+                said = self.web.conversations_replies(channel=e["channel"], ts=root, latest=e["ts"], limit=50)["messages"]
+                before = [{"who": self.person(m["user"]) if m.get("user") else "a bot", "text": plain(m.get("text"), self.id)}
+                          for m in said if m["ts"] != e["ts"] and m.get("user") != self.id]
+            except Exception:
+                log.warning("the thread could not be read")
+        try:
+            link = self.web.chat_getPermalink(channel=e["channel"], message_ts=e["ts"])["permalink"]
+            channel = self.place(e["channel"])
+        except Exception:  # a chat the bot is not in, reached through the shortcut
+            link = channel = None
+        return {"key": key, "id": e["ts"], "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
+                "who": self.person(e["user"]), "link": link, "files": self.pictures(e, key)}
+
+    def say(self, e, text):
+        text = safe(text)
+        if e.get("ask"):  # the shortcut: answer the person who used it, since the bot may not be in that chat
+            to = self.web.conversations_open(users=e["ask"])["channel"]["id"]
+            self.web.chat_postMessage(channel=to, text=text, unfurl_links=False, unfurl_media=False)
+        else:
+            alone = e.get("channel_type") == "im" and not e.get("thread_ts")
+            self.web.chat_postMessage(channel=e["channel"], thread_ts=None if alone else e.get("thread_ts") or e["ts"], text=text, unfurl_links=False, unfurl_media=False)
+
+    def one(self, name):
+        full = os.path.join(self.new, name)
+        e = repos.read(full)
+        if not e:
+            return
+        if not e.get("tries") and not e.get("ask"):
+            try:
+                self.web.reactions_add(channel=e["channel"], timestamp=e["ts"], name="eyes")
+            except Exception:
+                pass
+        try:
+            if not e.get("reply"):
+                reply = intake.handle(self.message(e), "slack")
+                if reply:  # kept, so that a failed post is tried again and the request is not
+                    e["reply"] = reply
+                    intake.write(full, json.dumps(e))
+            if e.get("reply"):
+                self.say(e, e["reply"])
+            os.remove(full)
+            log.info("handled one message")
+        except Exception as x:
+            e["tries"] = e.get("tries", 0) + 1
+            log.error("a message failed, try %d: %s", e["tries"], type(x).__name__)
+            if e["tries"] < 3:
+                intake.write(full, json.dumps(e))
+                threading.Timer(20 * e["tries"], self.work.put, [name]).start()
+                return
+            os.replace(full, full + ".failed")
+            try:
+                self.say(e, "Something went wrong here and I could not add this. Please tag me again later.")
+            except Exception:
+                pass
+
+    def worker(self):
+        while True:
+            self.one(self.work.get())
+
+    # -- what was missed --
+
+    def look_back(self, since):
+        """Tags sent while nothing was listening: in channels, and in threads that are still young."""
+        found, cursor = 0, None
+        while True:
+            page = self.web.users_conversations(types="public_channel,private_channel,im,mpim", exclude_archived=True, limit=200, cursor=cursor)
+            for c in page["channels"]:
+                try:
+                    found += self.look_in(c, since)
+                except Exception as x:
+                    log.warning("a channel could not be read back: %s", type(x).__name__)
+            cursor = (page.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                log.info("looked back: %d missed", found)
+                return
+
+    def look_in(self, c, since):
+        found, cursor, kind = 0, None, "im" if c.get("is_im") else None
+        for _ in range(5):
+            page = self.web.conversations_history(channel=c["id"], oldest="%.6f" % (since - LOOK_BACK), limit=200, cursor=cursor)
+            for m in page["messages"]:
+                said = [m]
+                if float(m.get("latest_reply") or 0) > since:
+                    said += [r for r in self.web.conversations_replies(channel=c["id"], ts=m["ts"], oldest="%.6f" % since, limit=200)["messages"] if r["ts"] != m["ts"]]
+                for x in said:
+                    e = dict(x, channel=c["id"], channel_type=kind)
+                    if float(x["ts"]) > since and self.wants(e):
+                        self.hear(e)
+                        found += 1
+            cursor = (page.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+        return found
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the token would go with it."""
+
+    def redirect_request(self, *a):
+        return None
+
+
+# ---- running ----
+
+def state(**more):
+    f = path("listen-slack.json")
+    s = repos.read(f)
+    if more:
+        s.update(more)
+        intake.write(f, json.dumps(s, indent=2) + "\n")
+    return s
+
+
+def cmd_run():
+    try:
+        import slack_sdk  # noqa: F401
+    except ImportError:
+        if os.path.exists(venv()) and os.path.realpath(sys.prefix) != os.path.realpath(path("slack-venv")):
+            os.execv(venv(), [venv(), os.path.abspath(__file__), "run"])
+        sys.exit("listen_slack.py: Slack's library is not installed; run setup first")
+    from slack_sdk.socket_mode import SocketModeClient
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", stream=sys.stderr)
+    log.setLevel(logging.INFO)
+    logging.getLogger("slack_sdk").setLevel(logging.CRITICAL)  # its messages can hold what people wrote
+    if not (token("bot") and token("app")):
+        sys.exit("listen_slack.py: no tokens; run tokens in your own terminal first")
+    bot = Bot()
+    for name in sorted(os.listdir(bot.new)):  # left from before
+        if name.endswith(".json"):
+            bot.work.put(name)
+    threading.Thread(target=bot.worker, daemon=True).start()
+    client = SocketModeClient(app_token=token("app"), web_client=bot.web, ping_interval=10)
+    client.socket_mode_request_listeners.append(bot.on_request)
+    client.connect()
+    log.info("connected as %s", bot.name)
+    state(pid=os.getpid(), bot=bot.name, since=time.time())
+    alive = state().get("alive") or time.time()  # the first time ever, nothing was missed
+    down = True
+    while True:
+        up = client.is_connected()
+        if up and (down or time.time() - alive > 180):  # connected again, or this machine slept
+            try:
+                bot.look_back(alive)
+                down = False
+            except Exception as x:
+                log.warning("could not look back: %s", type(x).__name__)
+        if up and not down:
+            alive = time.time()
+            state(alive=alive)
+        down = down or not up
+        time.sleep(15)
+
+
+# ---- setup, start, stop, status ----
+
+def cmd_manifest(name):
+    if not re.fullmatch(r"[\w][\w .-]{0,34}", name):
+        sys.exit("listen_slack.py: a bot's name is at most 35 letters, digits, spaces, dots and dashes")
+    with open(os.path.join(os.path.dirname(HERE), "references", "intake", "slack-manifest.json"), encoding="utf-8") as f:
+        print(f.read().replace("BOT_NAME", name))
+
+
+def cmd_setup():
+    if not os.path.exists(venv()):
+        subprocess.run([sys.executable, "-m", "venv", path("slack-venv")], check=True)
+    need = path("slack-venv", "requirements.txt")
+    with open(need, "w") as f:
+        f.write(LIBRARY)
+    p = subprocess.run([venv(), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-deps", "--only-binary", ":all:", "--require-hashes", "-r", need],
+                       capture_output=True, text=True)
+    if p.returncode:
+        sys.exit("listen_slack.py: Slack's library could not be installed: " + p.stderr.strip()[-300:])
+    print("ready: " + LIBRARY.split()[0])
+
+
+def agent():
+    return os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
+
+
+def loaded():
+    return sys.platform == "darwin" and subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), LABEL)], capture_output=True).returncode == 0
+
+
+def cmd_stop(quiet=False):
+    was = loaded()
+    if was:
+        subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), LABEL)], capture_output=True)
+        for _ in range(100):
+            if not loaded():
+                break
+            time.sleep(0.1)
+    if sys.platform == "darwin" and os.path.exists(agent()):
+        os.remove(agent())
+    if not quiet:
+        print("stopped" if was else "it was not running")
+
+
+def cmd_start():
+    if sys.platform != "darwin":
+        sys.exit("listen_slack.py: start uses launchd. Here, keep `%s run` alive with your own service manager" % os.path.abspath(__file__))
+    if not os.path.exists(venv()):
+        sys.exit("listen_slack.py: run setup first")
+    if not (token("bot") and token("app")):
+        sys.exit("listen_slack.py: no tokens; run tokens in your own terminal first")
+    cmd_stop(quiet=True)
+    os.makedirs(os.path.dirname(agent()), exist_ok=True)
+    logs, began = path("listen-slack.log"), time.time()
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "FOUNDRY_HOME") if k in os.environ}
+    with open(agent(), "wb") as f:
+        plistlib.dump({"Label": LABEL, "ProgramArguments": [venv(), os.path.abspath(__file__), "run"], "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
+                       "WorkingDirectory": board.home(), "EnvironmentVariables": env, "StandardErrorPath": logs, "StandardOutPath": logs}, f)
+    p = subprocess.run(["launchctl", "bootstrap", "gui/%d" % os.getuid(), agent()], capture_output=True, text=True)
+    if p.returncode:
+        os.remove(agent())
+        sys.exit("listen_slack.py: launchd refused it: " + p.stderr.strip())
+    for _ in range(60):
+        if (state().get("since") or 0) > began:
+            print("listening as " + state()["bot"])
+            return
+        time.sleep(0.5)
+    cmd_stop(quiet=True)
+    sys.exit("listen_slack.py: it did not connect in 30 seconds, so it was stopped; see " + logs)
+
+
+def sign_in():
+    """What to say about Claude's sign-in, which sorting needs: nothing while it is good for a week."""
+    try:
+        a = json.loads(subprocess.run([sessions.claude(), "auth", "status"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=sessions.clean_env()).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return "Claude could not say whether it is signed in"
+    if a.get("loggedIn") is False:
+        return "Claude is signed out, so no message can be sorted: run claude auth login"
+    try:
+        ends = a["loginExpiresAt"]
+        ends = datetime.datetime.fromisoformat(ends.replace("Z", "+00:00")).timestamp() if isinstance(ends, str) else ends / (1000 if ends > 1e11 else 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    return "Claude's sign-in ends on %s, and sorting stops then: run claude auth login before" % time.strftime("%Y-%m-%d", time.localtime(ends)) if ends - time.time() < 7 * 86400 else ""
+
+
+def cmd_status():
+    s, new = state(), path("inbox", "new")
+    names = os.listdir(new) if os.path.isdir(new) else []
+    on = bool(s.get("alive")) and time.time() - s["alive"] < 60
+    print("%s%s" % ("listening as %s" % s.get("bot") if on else "started, but not connected" if loaded() else "not running",
+                    "; last connected %s" % time.strftime("%Y-%m-%d %H:%M", time.localtime(s["alive"])) if not on and s.get("alive") else ""))
+    print("library: %s; tokens: %s" % ("ready" if os.path.exists(venv()) else "run setup", "saved" if token("bot") and token("app") else "run tokens in your own terminal"))
+    warning = sign_in()
+    if warning:
+        print(warning)
+    print("being worked on: %d; failed: %d" % (sum(n.endswith(".json") for n in names), sum(n.endswith(".failed") for n in names)))
+    for repo, i in sorted(intake.known().items()):
+        print("%s: channels %s; also called %s" % (repo, ", ".join((i.get("slack") or {}).get("channels") or []) or "none", ", ".join(i.get("names") or []) or "nothing else"))
+
+
+def main(argv):
+    cmds = {"setup": cmd_setup, "tokens": cmd_tokens, "start": cmd_start, "stop": cmd_stop, "status": cmd_status, "run": cmd_run}
+    if len(argv) == 3 and argv[1] == "manifest":
+        cmd_manifest(argv[2])
+    elif len(argv) == 2 and argv[1] in cmds:
+        cmds[argv[1]]()
+    else:
+        print(__doc__.strip())
+        sys.exit(0 if argv[1:] in ([], ["-h"], ["--help"]) else 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)
