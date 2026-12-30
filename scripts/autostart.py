@@ -33,6 +33,7 @@ import starts  # noqa: E402
 from sessions import running  # noqa: E402
 
 DAY = 24 * 3600
+TOGETHER = 4    # how many requests of one thread are at work at a time: one message can ask for dozens
 QUIET = 600     # seconds a job is left alone after its last change before a session that ended counts as trouble
 OVER = ("done", "abandoned")
 MERGED = ("on-dev", "live", "live-awaiting-backmerge")
@@ -131,6 +132,11 @@ def queued(tried):
     return sorted(items, key=lambda i: i["type"] != "hotfix")
 
 
+def thread(ref):
+    """What the refs of one thread share: the chat, the channel and the message it began with (intake.py)."""
+    return ref.split("-")[:4]
+
+
 def today(mine):
     return sum(sum(t > time.time() - DAY for t in (s.get("times") or []) + ([s["at"]] if s.get("session") is not None else [])) for s in mine.values())
 
@@ -143,8 +149,13 @@ def tick(sessions):
     wait, rounds = queued(sessions.get()), reviews.rounds_due()
     if not wait and not rounds:
         return None
+    if places.too_busy():  # many may be asked for at once
+        return None
     mine, _, by_ref, live, busy = look(sessions)
     if live is None or len(busy) >= allowed["at_once"] or today(mine) >= allowed["a_day"]:
+        return None
+    wait = [i for i in wait if sum(thread(r) == thread(i["ref"]) for r in busy) < TOGETHER]
+    if not wait and not rounds:
         return None
     if rounds and not (wait and wait[0]["type"] == "hotfix"):  # someone waits for it, and it is short
         ref = next(iter(rounds))

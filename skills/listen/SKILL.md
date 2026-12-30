@@ -1,7 +1,7 @@
 ---
 name: listen
 description: Connect a Slack bot to the foundry backlog - walk through making the bot, then start, stop or check the listener. Tagging the bot adds a request to the backlog, and starts it by itself if you turn that on.
-argument-hint: "[setup | start | stop | status | auto on | auto off | posting on | posting off | hello]"
+argument-hint: "[setup | start | stop | status | auto on | auto off | posting on | posting off | watch [off] #channel | hello]"
 disable-model-invocation: true
 ---
 
@@ -12,6 +12,7 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/slack.md and ${CLAUDE_PLUGIN_ROOT}/
 - `start`, `stop` or `status` in $ARGUMENTS: run it, show what it says, and finish.
 - `auto on` or `auto off`: § Starting by itself.
 - `posting on` or `posting off`: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/reviews.py posting on` (or `off`) and show what it says. Before `on`, tell the user what it means, and go on when they agree: every review foundry finishes, asked for in the chat or here, is posted under their GitHub account without them reading it first, approvals included.
+- `watch`: run `listen_slack.py watch` with what follows it, and show what it says. Before the first channel, tell the user what it means (chat.md § The owner, tagged): a colleague who tags them there gets a review, posted under their account when `posting` is on. Then give the one step in the app's settings that slack.md names.
 - `hello`: step 7 of § Setup.
 - Nothing, or `setup`: run `status`. If it is listening, show that and finish. Otherwise go through the steps below, skipping what `status` says is done.
 

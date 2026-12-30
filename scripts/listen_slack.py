@@ -10,12 +10,16 @@
                                     started by itself waits for an answer
   listen_slack.py hello [off]       the words the bot introduces itself with, once, in each channel it is added to
                                     from now on. Reads them from standard input; off: say nothing
+  listen_slack.py watch [off] <#channel>
+                                    channels where tagging the owner, not the bot, asks for the review of a pull
+                                    request. Alone, watch lists them
   listen_slack.py start | stop      keep it running in the background, from login on (macOS), or stop it
   listen_slack.py status            whether it runs, as which bot, in which channels, and what waits
   listen_slack.py run               listen in the foreground
 
 It holds one outgoing connection, so nothing on this machine can be reached from outside. It hears a
-message that tags the bot, a direct message to it, and the "Send to the backlog" shortcut. Each one is
+message that tags the bot, a direct message to it, the "Send to the backlog" shortcut, and in the channels
+of watch a person who tags the owner, and the replies in a thread that began by tagging the bot. Of any other message nothing is kept. Each one it takes is
 written to disk before Slack is told it arrived. On connecting it looks back for tags it missed.
 When requests may start by themselves (autostart.py), it starts them and reports in their threads.
 Its log, ~/.claude/foundry/listen-slack.log, never holds a token or anyone's words.
@@ -54,6 +58,7 @@ LABEL = "foundry.listen-slack"
 TOKENS = {"bot": r"xoxb-\d+-\d+-[A-Za-z0-9]+", "app": r"xapp-\d-[A-Z0-9]+-\d+-[a-f0-9]+"}
 CHECK = {"bot": "auth.test", "app": "apps.connections.open"}   # what each token is for, asked of Slack
 LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
+OLD_THREADS = 30 * 24 * 3600   # how much further back a thread may have begun that still gets replies
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
 TALK = 50                   # how much of a thread is read: how it began, and what was said last
@@ -147,6 +152,15 @@ def plain(text, bot):
     return html.unescape(text).strip()
 
 
+def words(m, bot):
+    """What a message says. An app often says it in the parts beside the text: then the pull requests named there."""
+    text = plain(m.get("text"), bot)
+    if intake.PR.search(text):
+        return text
+    beside = json.dumps([m.get("blocks"), m.get("attachments")], ensure_ascii=False)
+    return "\n".join([text] + ["https://github.com/%s/%s/pull/%s" % x.groups() for x in intake.PR.finditer(beside)])
+
+
 def safe(text):
     """Words going back to Slack: no one is tagged by them, and no link is made of them."""
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -170,13 +184,27 @@ class Bot:
         """Whether an event is someone asking the bot for something."""
         if e.get("bot_id") or e.get("user") in (None, self.id) or e.get("subtype") not in (None, "file_share", "thread_broadcast"):
             return False
-        return e.get("type") == "app_mention" or e.get("channel_type") == "im" or "<@%s" % self.id in (e.get("text") or "")
+        return e.get("type") == "app_mention" or e.get("channel_type") == "im" or "<@%s" % self.id in (e.get("text") or "") or self.for_owner(e) or self.follows(e)
+
+    def follows(self, e):
+        """Whether a message without any tag replies in a thread whose first message tagged the bot."""
+        root = e.get("thread_ts")
+        if not root or root == e.get("ts") or e.get("type") != "message" or e.get("ask") or re.search(r"<@[UW]", e.get("text") or ""):
+            return False
+        first = repos.read(os.path.join(self.new, "%s-%s.json" % (e["channel"], root)))  # it may still be worked on
+        return bool(first) and not first.get("tagged") or intake.follows("slack-%s-%s" % (e["channel"].lower(), root.replace(".", "-")), root)
+
+    def for_owner(self, e):
+        """Whether a message tags the owner, and not the bot, in a channel where that asks for a review."""
+        boss, text = owner(), e.get("text") or ""
+        return bool(boss and e.get("type") != "app_mention" and not e.get("ask") and e.get("channel") in watched() and e.get("user") != boss
+                    and re.search(r"<@%s[|>]" % re.escape(boss), text) and "<@%s" % self.id not in text)
 
     def hear(self, e):
         """Write it down first; the work comes after Slack has been told."""
         name = "%s-%s%s.json" % (e["channel"], e["ts"], "-" + e["use"] if e.get("use") else "")
         if re.fullmatch(r"[A-Z0-9]+-[0-9.]+(-[0-9.]+)?\.json", name) and not os.path.exists(os.path.join(self.new, name)):
-            intake.write(os.path.join(self.new, name), json.dumps({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask", "use")}))
+            intake.write(os.path.join(self.new, name), json.dumps(dict({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask", "use")}, tagged=self.for_owner(e), follow=e.get("channel_type") != "im" and self.follows(e))))
         self.work.put(name)
 
     def on_request(self, client, req):
@@ -263,8 +291,31 @@ class Bot:
         asker, who = e.get("ask") or e["user"], self.person(e["user"])
         self.person(asker)
         to = {"user": e["ask"]} if e.get("ask") else {"channel": e["channel"], "thread_ts": None if e.get("channel_type") == "im" and not e.get("thread_ts") else root}
-        return {"own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
+        return {"runs": asker == owner(), "history": lambda: self.lately(e["channel"]), "own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
                 "who": who, "link": link, "files": self.pictures(e, key)}
+
+    def lately(self, channel):
+        """The words written in a channel in the last days, with those in its threads."""
+        since, said = time.time() - intake.DAYS * 24 * 3600, []
+
+        def pages(call, **args):
+            cursor = None
+            while True:
+                page = call(channel=channel, limit=200, cursor=cursor, **args)
+                yield from page["messages"]
+                cursor = (page.get("response_metadata") or {}).get("next_cursor")
+                if not cursor:
+                    return
+
+        for m in pages(self.web.conversations_history, oldest="%.6f" % (since - OLD_THREADS)):  # an older thread may have new replies
+            if not m.get("reply_count"):
+                more = [m]
+            elif float(m.get("latest_reply") or m["ts"]) >= since:
+                more = list(pages(self.web.conversations_replies, ts=m["ts"]))
+            else:
+                continue
+            said += [x for x in more if x.get("user") != self.id and float(x["ts"]) >= since]
+        return [words(m, self.id) for m in said]
 
     def say(self, e, text):
         text = safe(text)
@@ -280,19 +331,24 @@ class Bot:
         e = repos.read(full)
         if not e:
             return
-        if not e.get("tries") and not e.get("ask"):
+        if not e.get("tries") and not e.get("ask") and not e.get("tagged") and not e.get("follow"):
             try:
                 self.web.reactions_add(channel=e["channel"], timestamp=e["ts"], name="eyes")
             except Exception:
                 pass
-        if hello() and not e.get("ask") and e.get("channel_type") != "im":  # tagging it is how it is often added: first who it is, then the answer
+        if hello() and not e.get("ask") and not e.get("tagged") and not e.get("follow") and e.get("channel_type") != "im":  # tagging it is how it is often added: first who it is, then the answer
             try:
                 self.greet(self.web.conversations_info(channel=e["channel"])["channel"])
             except Exception as x:
                 log.warning("could not introduce itself: %s", type(x).__name__)
         try:
             if not e.get("reply"):
-                reply = intake.handle(self.message(e), "slack")
+                m = self.message(e)
+                if e.get("tagged"):
+                    boss = owner() or ""
+                    reply = intake.tagged(dict(m, boss={"id": boss, "name": self.person(boss)}), "slack")
+                else:
+                    reply = intake.handle(dict(m, follow=bool(e.get("follow"))), "slack")
                 if reply:  # kept, so that a failed post is tried again and the request is not
                     e["reply"] = reply
                     intake.write(full, json.dumps(e))
@@ -308,6 +364,9 @@ class Bot:
                 threading.Timer(20 * e["tries"], self.work.put, [name]).start()
                 return
             os.replace(full, full + ".failed")
+            if (e.get("tagged") or e.get("follow")) and not e.get("reply"):  # nobody there tagged the bot, so the owner hears it instead
+                autostart.note("slack-%s-%s-tag" % (e["channel"].lower(), e["ts"].replace(".", "-")), ("You were tagged in %s, and I could not work out what for. Please look yourself." if e.get("tagged") else "I could not read a reply in one of my threads in %s. Please look yourself.") % (self.places.get(e["channel"]) or "a channel"))
+                return
             try:
                 self.say(e, "Something went wrong here and I could not add this. Please tag me again later.")
             except Exception:
@@ -455,6 +514,12 @@ def owner():
     return s.get("owner") if isinstance(s, dict) else None
 
 
+def watched():
+    s = repos.read(path("settings.json")).get("slack")
+    w = s.get("watch") if isinstance(s, dict) else None
+    return w if isinstance(w, dict) else {}
+
+
 def state(**more):
     f = path("listen-slack.json")
     s = repos.read(f)
@@ -588,6 +653,25 @@ def cmd_owner(who):
     print("%s (%s) gets a direct message when a job waits" % (found[0][1], found[0][0]))
 
 
+def cmd_watch(args):
+    off = args[:1] == ["off"]
+    name = (args[1:] if off else args)[:1]
+    if name:
+        name, now = name[0].lstrip("#").lower(), watched()
+        if off:
+            at = next((c for c, n in now.items() if n.lower() == name), None) or sys.exit("listen_slack.py: that channel is not watched")
+        else:
+            if not owner():
+                sys.exit("listen_slack.py: run owner <your name in Slack> first")
+            at = next((c["id"] for c in rooms(lambda **a: ask("users.conversations", **a)) if c.get("name", "").lower() == name), None) \
+                or sys.exit("listen_slack.py: the bot is not in a channel of that name; invite it there first")
+        with autostart.change("settings") as data:
+            s = data["slack"] if isinstance(data.get("slack"), dict) else {}
+            w = {c: n for c, n in now.items() if c != at}
+            data["slack"] = dict(s, watch=w if off else dict(w, **{at: name}))
+    print("tagging the owner asks for a review in: " + (", ".join("#" + n for n in watched().values()) or "no channel"))
+
+
 def agent():
     return os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
 
@@ -671,6 +755,8 @@ def cmd_status():
     autostart.cmd_status()
     if autostart.settings() and not owner():
         print("nobody is told when a job waits: run owner <your name in Slack>")
+    if watched():
+        cmd_watch([])
     for repo, i in sorted(intake.known().items()):
         print("%s: channels %s; also called %s" % (repo, ", ".join((i.get("slack") or {}).get("channels") or []) or "none", ", ".join(i.get("names") or []) or "nothing else"))
 
@@ -681,6 +767,8 @@ def main(argv):
         cmd_manifest(argv[2])
     elif argv[1:] in (["hello"], ["hello", "off"]):
         cmd_hello(len(argv) == 3)
+    elif argv[1:2] == ["watch"] and (len(argv) < 4 and argv[2:] != ["off"] or len(argv) == 4 and argv[2] == "off"):
+        cmd_watch(argv[2:])
     elif len(argv) == 3 and argv[1] == "owner":
         cmd_owner(argv[2])
     elif len(argv) == 2 and argv[1] in cmds:
