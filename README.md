@@ -67,9 +67,11 @@ How a repo runs locally is said in that repo's own config (`local` in `reference
 
 ## Requests from Slack
 
-`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a feature, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. Nothing starts by itself: you start it from the backlog page.
+`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a feature, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. You start it from the backlog page, unless you let requests start by themselves.
 
 The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
+
+**Starting by itself** is off until you turn it on with `/foundry:listen auto on`. Then a request from anyone in your own workspace starts as soon as there is room (one at a time and five a day, unless you say otherwise), and goes as far as the plan and mockup of a feature, the report of a bug, or a finished review that is not posted yet. The bot reports in the thread, and writes to you directly when a job waits for your answer. Every stop stays yours: nothing said in Slack approves a plan, a merge or a deploy. Such a session is locked: Claude Code's sandbox gives it no network, no key files and nothing to write but its own report, and it cannot push, build or run a project's code. You go on from its report in a session of your own. It does use your Claude usage. Requests from guests and other companies always wait for you.
 
 ## Commands
 
@@ -113,7 +115,10 @@ scripts/backlog.py             the one writer of backlog.md: add, list, take, li
 scripts/serve.py               serves the pages on this machine and starts jobs from the backlog page
 scripts/parts.py               creates and starts the parts of a job, and says what each may do next
 scripts/local.py               runs a job's parts together on this machine; vite-linked.mjs is its Vite config
-scripts/sessions.py            starts background Claude sessions; used by serve.py and parts.py
+scripts/sessions.py            starts background Claude sessions; used by starts.py and parts.py
+scripts/starts.py              starts backlog requests, and remembers which session has which
+scripts/autostart.py           which requests start by themselves, the limits, and what to report
+scripts/locked.py              the lock on a session that started by itself
 scripts/listen_slack.py        the Slack listener: hears, fetches and replies
 scripts/intake.py              turns a chat message into backlog lines, for any listener
 scripts/repos.py               where each repo set up for foundry lives

@@ -31,13 +31,10 @@ import secrets
 import signal
 import subprocess
 import sys
-import tempfile
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -45,8 +42,9 @@ sys.dont_write_bytecode = True  # leave no __pycache__ in the plugin
 import backlog  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
-import sessions as claude_sessions  # noqa: E402
-from sessions import clean_env, launch as launch_session, running  # noqa: E402
+import autostart  # noqa: E402
+from sessions import clean_env, running  # noqa: E402
+from starts import Sessions, jobs, start, waiting  # noqa: E402
 
 PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
@@ -91,76 +89,12 @@ def plugin():
             "agents": [{"name": a["name"], "description": a.get("description", ""), "model": a.get("model", "")} for a in agents if a.get("name")]}
 
 
-# ---- sessions: which Claude session was started for which ref ----
-
-class Sessions:
-    """~/.claude/foundry/sessions.json, {ref: {session, at, error}}. Only this server writes it."""
-
-    def __init__(self, keep_file=True):
-        self.path = os.path.join(backlog.home(), "sessions.json")
-        self.lock = threading.Lock()
-        self.keep_file = keep_file
-        data = repos.read(self.path)
-        self.data = {r: s for r, s in data.items() if isinstance(s, dict) and isinstance(s.get("at"), (int, float))}
-        self.seen = ({}, 0)
-
-    def get(self):
-        with self.lock:
-            return {r: dict(s) for r, s in self.data.items()}
-
-    def claim(self, ref):
-        """Mark a ref as being started. False when it is already, or its session is still running."""
-        live = self.live()
-        with self.lock:
-            s = self.data.get(ref)
-            if s and not s.get("error") and (not s.get("session") or running(s, live)):
-                return False
-            self.data[ref] = {"session": None, "at": time.time(), "error": None}
-            return True
-
-    def put(self, ref, session=None, error=None):
-        with self.lock:
-            self.data[ref] = {"session": session, "at": time.time(), "error": error}
-            old = time.time() - 30 * 24 * 3600
-            self.data = {r: s for r, s in self.data.items() if s["at"] > old}
-            if not self.keep_file:
-                return
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), prefix=".tmp-", suffix=".json")
-            with os.fdopen(fd, "w") as f:
-                json.dump({r: s for r, s in self.data.items() if s["session"] or s["error"]}, f, indent=2)
-            os.replace(tmp, self.path)
-
-    def live(self, ask=False):
-        """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
-        with self.lock:
-            if not self.data and not ask:
-                return {}
-            known, at = self.seen
-            if time.time() - at < 5:
-                return known
-        known = claude_sessions.live()
-        with self.lock:
-            self.seen = (known, time.time())
-        return known
-
-
 # ---- what the backlog page shows ----
-
-def jobs():
-    """Every job.json, keyed by the backlog ref it came from."""
-    found, root = {}, os.path.join(backlog.home(), "jobs")
-    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        job = repos.read(os.path.join(root, name, "job.json"))
-        if job.get("source"):
-            found[job["source"]] = job
-    return found
-
 
 def view(sessions):
     with backlog.Backlog() as b:
         items = b.items()
-    started, by_ref, live, out = sessions.get(), jobs(), sessions.live(), []
+    started, by_ref, live, out, auto = sessions.get(), jobs(), sessions.live(), [], bool(autostart.settings())
     for i in items:
         s, job = started.get(i["ref"]), by_ref.get(i["ref"])
         recent = s and time.time() - s["at"] < KEEP
@@ -172,15 +106,15 @@ def view(sessions):
         row["source"] = SOURCES.get(prefix, "By hand") if "-" in i["ref"] else "By hand"
         row["status"], row["job"], row["session"], row["error"] = "open", None, None, None
         known = s and s.get("session") and (live is None or s["session"] in live)
-        if known:
+        if known and not s.get("auto"):  # a session that started by itself is locked: there is nothing to answer in it
             row["session"] = s["session"]
         if job:
             row.update(status="job", job=board.code(job))
         elif closed:
             row.update(status="closed", error=i["after"][len(" → closed: "):])
-        elif s and not s.get("error") and (not s.get("session") or running(s, live)):
+        elif s and not s.get("error") and running(s, live):
             a = live[s["session"]] if known and live else {}
-            row["status"] = "waiting" if a.get("status") == "waiting" or a.get("state") == "blocked" else "starting"
+            row["status"] = "waiting" if waiting(a) else "starting"
         elif i["state"] == "taken":
             row["status"] = "taken"
         elif s and s.get("error"):
@@ -188,6 +122,7 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
+        row["auto"] = auto and i["auto"] and not s and row["status"] == "open"
         out.append(row)
     return out
 
@@ -195,65 +130,17 @@ def view(sessions):
 def attach(sessions):
     """{job id: session id}, for the jobs whose session can still be opened."""
     by_ref = jobs()
-    of = {by_ref[r]["id"]: s["session"] for r, s in sessions.get().items() if r in by_ref}
+    of = {by_ref[r]["id"]: s["session"] for r, s in sessions.get().items() if r in by_ref and not s.get("auto")}
     of.update({j["id"]: j["session"]["session"] for _, j in board.every_job(backlog.home())
                if isinstance(j.get("session"), dict) and j["session"].get("session")})  # started by parts.py
     live = sessions.live(bool(of)) or {}
     return {i: s for i, s in of.items() if s in live}
 
 
-# ---- starting ----
-
-def start(refs, sessions):
-    with backlog.Backlog() as b:
-        items = {}
-        for i in b.items():
-            if i["ref"] not in items or i["state"] == "open":
-                items[i["ref"]] = i
-    known, by_ref = repos.paths(), jobs()
-
-    def one(ref):
-        item = items.get(ref)
-        if not item:
-            return "It is no longer in the backlog."
-        if ref in by_ref or item["state"] == "done":
-            return "It already has a job."
-        if item["state"] == "taken":
-            return "A session has already taken it."
-        if not sessions.claim(ref):
-            return "It is already starting."
-        error, session = None, None
-        try:
-            error, session = launch(ref, item, known)
-        except Exception as e:  # a ref must never stay claimed
-            error = "It could not be started: %s" % e
-        sessions.put(ref, session, error)
-        return error
-
-    with ThreadPoolExecutor(5) as pool:
-        return dict(zip(refs, pool.map(one, refs)))
-
-
-def launch(ref, item, known):
-    m = re.search(r"github\.com/[\w.-]+/([\w.-]+)/pull/\d+", item["text"]) if item["type"] == "review" else None
-    if not item["repo"] and item["type"] == "review":  # it runs in the pull request's own repo
-        if not m:
-            return "It names no repo. Give the pull request's full address.", None
-        item = dict(item, repo=m.group(1))
-    if not item["repo"]:  # the plan decides where it belongs
-        return launch_session("/foundry:next " + ref, backlog.home())
-    path = known.get(item["repo"])
-    if not path:
-        return "Foundry does not know this repo. Run /foundry:init in it.", None
-    if not repos.ready(path):
-        return "This repo is not set up. Run /foundry:init in it.", None
-    return launch_session("/foundry:next " + ref, path)
-
-
 # ---- http ----
 
 def handler(port, read_only):
-    token, sessions = secrets.token_urlsafe(24), Sessions(keep_file=not read_only)
+    token, sessions = secrets.token_urlsafe(24), Sessions()
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -287,7 +174,7 @@ def handler(port, read_only):
             if path == "/api/health":
                 return self.reply(200, {"app": "foundry", "version": VERSION, "home": backlog.home(), "read_only": read_only})
             if path == "/api/backlog":
-                return self.reply(200, {"items": view(sessions), "token": token, "max": MAX_START})
+                return self.reply(200, {"items": view(sessions), "auto": autostart.now(sessions), "token": token, "max": MAX_START})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
             if path == "/api/plugin":

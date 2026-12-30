@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Start backlog requests as background Claude sessions, and remember which session has which.
+
+Used by serve.py (the backlog page) and autostart.py (requests that start by themselves), so that both
+see the same record and neither starts what the other is starting. It has no command of its own.
+"""
+import contextlib
+import fcntl
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import backlog  # noqa: E402
+import locked  # noqa: E402
+import repos  # noqa: E402
+import sessions as claude_sessions  # noqa: E402
+from sessions import launch as launch_session, running  # noqa: E402
+
+
+class Sessions:
+    """~/.claude/foundry/sessions.json, {ref: {session, at, error, auto}}, read and written under one lock,
+    because the page server and a listener both use it. auto says nobody pressed start."""
+
+    def __init__(self):
+        self.path = os.path.join(backlog.home(), "sessions.json")
+        self.lock = threading.Lock()
+        self.seen = ({}, 0)
+
+    @contextlib.contextmanager
+    def change(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(os.path.join(os.path.dirname(self.path), "sessions.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            data = self.get()
+            if not data and os.path.exists(self.path) and open(self.path, encoding="utf-8").read().strip() not in ("", "{}"):
+                raise RuntimeError("cannot read " + self.path)  # never replaced: it says what was tried
+            yield data
+            old = time.time() - 30 * 24 * 3600  # one started by itself stays: its line must never start by itself again
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), prefix=".tmp-", suffix=".json")
+            with os.fdopen(fd, "w") as f:
+                json.dump({r: s for r, s in data.items() if s["at"] > old or s.get("auto")}, f, indent=2)
+            os.replace(tmp, self.path)
+
+    def get(self):
+        return {r: s for r, s in repos.read(self.path).items() if isinstance(s, dict) and isinstance(s.get("at"), (int, float))}
+
+    def claim(self, ref, auto=False):
+        """Mark a ref as being started. False when it is already, or its session is still running."""
+        live = self.live()
+        with self.change() as data:
+            s = data.get(ref)
+            if s and not s.get("error") and running(s, live):
+                return False
+            data[ref] = {"session": None, "at": time.time(), "error": None, "auto": auto}
+            return True
+
+    def put(self, ref, session=None, error=None, auto=False):
+        with self.change() as data:
+            data[ref] = {"session": session, "at": time.time(), "error": error, "auto": auto}
+
+    def live(self, ask=False):
+        """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
+        if not ask and not self.get():
+            return {}
+        with self.lock:
+            known, at = self.seen
+            if time.time() - at < 5:
+                return known
+        known = claude_sessions.live()
+        with self.lock:
+            self.seen = (known, time.time())
+        return known
+
+
+def waiting(a):
+    """Whether a session, as Claude Code lists it, waits for an answer."""
+    return a.get("status") == "waiting" or a.get("state") == "blocked"
+
+
+def jobs():
+    """Every job.json, keyed by the backlog ref it came from."""
+    found, root = {}, os.path.join(backlog.home(), "jobs")
+    for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        job = repos.read(os.path.join(root, name, "job.json"))
+        if job.get("source"):
+            found[job["source"]] = job
+    return found
+
+
+def start(refs, sessions, auto=False):
+    with backlog.Backlog() as b:
+        items = {}
+        for i in b.items():
+            if i["ref"] not in items or i["state"] == "open":
+                items[i["ref"]] = i
+    known, by_ref = repos.paths(), jobs()
+
+    def one(ref):
+        item = items.get(ref)
+        if not item:
+            return "It is no longer in the backlog."
+        if ref in by_ref or item["state"] == "done":
+            return "It already has a job."
+        if item["state"] == "taken":
+            return "A session has already taken it."
+        try:
+            if not sessions.claim(ref, auto):
+                return "It is already starting."
+            with backlog.Backlog() as b:
+                line = b.find(ref)
+                if line and line["auto"]:  # one try, whoever makes it
+                    backlog.spend(b, line)
+                    b.save()
+        except (OSError, RuntimeError) as e:
+            return "It could not be started: %s" % e
+        error, session = None, None
+        try:
+            error, session = launch(ref, item, known, auto)
+        except Exception as e:  # a ref must never stay claimed
+            error = "It could not be started: %s" % e
+        sessions.put(ref, session, error, auto)
+        return error
+
+    with ThreadPoolExecutor(5) as pool:
+        return dict(zip(refs, pool.map(one, refs)))
+
+
+def launch(ref, item, known, auto=False):
+    m = re.search(r"github\.com/[\w.-]+/([\w.-]+)/pull/\d+", item["text"]) if item["type"] == "review" else None
+    if not item["repo"] and item["type"] == "review":  # it runs in the pull request's own repo
+        if not m:
+            return "It names no repo. Give the pull request's full address.", None
+        item = dict(item, repo=m.group(1))
+    if not item["repo"] and not auto:  # the plan decides where it belongs
+        return launch_session("/foundry:next " + ref, backlog.home())
+    path = known.get(item["repo"])
+    if item["repo"] and not path:
+        return "Foundry does not know this repo. Run /foundry:init in it.", None
+    if path and not repos.ready(path):
+        return "This repo is not set up. Run /foundry:init in it.", None
+    if auto:  # nobody watches it, so it is locked, and runs beside the repos instead of in one
+        own, options = locked.prepare(ref)
+        return launch_session("/foundry:next " + ref, own, options, {"CLAUDE_CODE_TMPDIR": locked.temp(ref)})
+    return launch_session("/foundry:next " + ref, path)

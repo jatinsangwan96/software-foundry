@@ -26,10 +26,13 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
-| `scripts/sessions.py` | Starts background Claude sessions, for `serve.py` and `parts.py`. |
+| `scripts/sessions.py` | Starts background Claude sessions, for `starts.py` and `parts.py`. |
+| `scripts/starts.py` | Starts backlog requests and keeps `sessions.json`, for the page server and the listener alike, so neither starts what the other is starting. |
+| `scripts/autostart.py` | Which requests start by themselves, the limits, and what there is to report. Off by default; only lines marked `[auto]`, once each; it never answers a stop. Knows no chat in particular. |
 | `scripts/intake.py` | Turns a chat message into backlog lines: sorts it with a model call that has no tools, finds the repo from what is written. Knows no chat in particular. |
-| `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
+| `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies, and calls `autostart.py` to start and report. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
+| `scripts/locked.py` | The lock on sessions nobody started by hand: Claude Code's sandbox settings, and a hook that carries out a few exact read commands outside it. Anything unknown stays in the sandbox. A new command there needs an attack tried against it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.

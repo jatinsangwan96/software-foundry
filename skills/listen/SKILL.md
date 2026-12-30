@@ -1,7 +1,7 @@
 ---
 name: listen
-description: Connect a Slack bot to the foundry backlog - walk through making the bot, then start, stop or check the listener. Tagging the bot adds a request to the backlog; nothing starts by itself.
-argument-hint: "[setup | start | stop | status]"
+description: Connect a Slack bot to the foundry backlog - walk through making the bot, then start, stop or check the listener. Tagging the bot adds a request to the backlog, and starts it by itself if you turn that on.
+argument-hint: "[setup | start | stop | status | auto on | auto off | hello]"
 disable-model-invocation: true
 ---
 
@@ -10,6 +10,8 @@ disable-model-invocation: true
 Read ${CLAUDE_PLUGIN_ROOT}/references/intake/slack.md and ${CLAUDE_PLUGIN_ROOT}/references/intake/chat.md. The script is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/listen_slack.py`.
 
 - `start`, `stop` or `status` in $ARGUMENTS: run it, show what it says, and finish.
+- `auto on` or `auto off`: § Starting by itself.
+- `hello`: step 7 of § Setup.
 - Nothing, or `setup`: run `status`. If it is listening, show that and finish. Otherwise go through the steps below, skipping what `status` says is done.
 
 ## Setup
@@ -22,4 +24,14 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/slack.md and ${CLAUDE_PLUGIN_ROOT}/
 4. Ask the user to run this in their own terminal, not here, because it asks for the two tokens unseen: `python3 <the expanded path>/listen_slack.py tokens`. Never take a token in the chat.
 5. Which repo hears what: for each repo in `repos.py list` the user wants, ask for the names people call it and its channels, and write `intake` into its `<repo_path>/.claude/foundry/config.json` (chat.md § A repo's settings), changing nothing else in the file. This can wait: without it, repos are found by their own names and by pull request addresses.
 6. Say what starting does: it runs in the background from login on, replies in Slack as the bot to anyone who tags it, and sends each message that tags it to Claude to be sorted. On the user's yes, `start`.
-7. Tell the user to invite the bot to a channel (`/invite @<name>`) and tag it once. Then run `status` and `backlog.py list`, and show what arrived.
+7. Offer an introduction for each new channel. Write a few lines with the user, show them the exact text, and on their yes run `hello` with it on standard input (a quoted heredoc). It is posted where everyone in the channel reads it.
+8. Tell the user to invite the bot to a channel (`/invite @<name>`) and tag it once. Then run `status` and `backlog.py list`, and show what arrived.
+
+## Starting by itself
+`off`: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/autostart.py off` and show what it says. What is running goes on.
+
+`on`:
+1. Tell the user what it means, from chat.md § Starting by itself: any member of the workspace who tags the bot makes Claude work on this machine, on the user's Claude usage, up to the plan, a bug's report or a finished review. That session is locked: it cannot push, run a project's code, open web pages or read key files (`${CLAUDE_PLUGIN_ROOT}/references/locked.md`). Show the limits (1 at a time, 5 in 24 hours) and ask whether to turn it on, and with which limits.
+2. Ask who is told when a job waits, by their name in Slack, and run `listen_slack.py owner "<name>"`.
+3. Run `autostart.py on`, with `--at-once` and `--a-day` when they chose other limits. The listener notices by itself; `status` shows it.
+4. If the bot's description in Slack says that a person starts the work, tell the user to change it.

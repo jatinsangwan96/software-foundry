@@ -3,14 +3,16 @@
 
   handle(message) -> the reply to post in its thread, or None when it was seen before
 
-A message is {"key", "id", "text", "thread", "channel", "who", "link", "files", "sent"}: key names its
+A message is {"key", "id", "text", "thread", "channel", "who", "link", "files", "sent", "own", "to"}: key names its
 thread and becomes the ref of its request, id names this one asking, thread is what was said before it,
 as [{"who", "text"}], files are pictures already saved on this machine, and sent says that someone chose
-to send this message to the backlog, so it goes there whatever it looks like.
+to send this message to the backlog, so it goes there whatever it looks like. own says that whoever asks
+belongs to the team, so the request may start by itself; to is where the chat reports on it later.
 
 The words are someone else's. They are sorted by one model call that has no tools, no settings and no
 project, and can only answer with a kind and a summary. Which repo a request is for is worked out here,
-from what is written down, never by the model. Nothing is started: a request waits in the backlog.
+from what is written down, never by the model. Nothing is started here: a line is only marked [auto] when
+it may start by itself (autostart.py).
 """
 import fcntl
 import functools
@@ -25,6 +27,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
+import autostart  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
 import sessions  # noqa: E402
@@ -166,8 +169,8 @@ def pull_request(request, message, only):
 
 # ---- the backlog ----
 
-def add(repo, text, kind, ref):
-    p = subprocess.run([sys.executable, os.path.join(HERE, "backlog.py"), "add", repo or "any", "-", "--ref", ref] + (["--type", kind] if kind else []),
+def add(repo, text, kind, ref, auto):
+    p = subprocess.run([sys.executable, os.path.join(HERE, "backlog.py"), "add", repo or "any", "-", "--ref", ref] + (["--type", kind] if kind else []) + (["--auto"] if auto else []),
                        input=text, capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError("the backlog refused it: " + p.stderr.strip())
@@ -213,11 +216,27 @@ def later(message, path):
         f.write("\n## Said later\n\n%s\n%s\n" % (about(message), quote(message["text"])))
 
 
+def apart(message, ref):
+    """Whether words must be kept from a request: it may start, or started, by itself, and they come from outside."""
+    import backlog
+    if message.get("own") is True:
+        return False
+    with backlog.Backlog() as b:
+        line = b.find(ref) or {}
+    return bool(line.get("auto") or repos.read(os.path.join(board.home(), "sessions.json")).get(ref, {}).get("auto"))
+
+
 def again(message, refs):
     """The answer to another tag in a thread that has requests; None when all of them are over."""
     now = [(r, *where(r)) for r in refs]
     lines = "\n".join("• " + said for _, state, said, _ in now if state != "over")
     waiting, going = [r for r, state, _, _ in now if state == "open"], [d for _, state, _, d in now if state == "going"]
+    held = [r for r in waiting + [r for r, state, _, _ in now if state == "going"] if apart(message, r)]
+    if held:
+        for r in held:
+            os.makedirs(os.path.join(board.home(), "held"), mode=0o700, exist_ok=True)
+            later(message, os.path.join(board.home(), "held", r + ".md"))
+        return "I kept your message for the person who runs this to see.\n" + lines
     if waiting:
         for r in waiting:
             later(message, os.path.join(home(), r + ".md"))
@@ -229,6 +248,28 @@ def again(message, refs):
         return ("Work on this has already started. I kept your message with it, for whoever runs it to see.\n" if all(going)
                 else "This is being started right now, so I could not add your message. Tag me again in a few minutes.\n") + lines
     return None
+
+
+def addresses():
+    """{ref: where to report on it}, for the requests queued while requests could start by themselves."""
+    out = {}
+    for f in os.listdir(home()) if os.path.isdir(home()) else []:
+        s = repos.read(os.path.join(home(), f)) if f.endswith(".json") else {}
+        if s.get("to"):
+            out.update({r: s["to"] for r in s.get("refs") or []})
+    return out
+
+
+def fit(text, ref):
+    """What may be said in the thread of a request: nothing about the owner that nobody wrote there."""
+    try:
+        with open(os.path.join(home(), ref + ".md"), encoding="utf-8") as f:
+            written = f.read()
+    except OSError:
+        written = ""
+    # An address of a pull request may hold the owner's account; that is where it is, not a word about them.
+    return text if not private(re.sub(r"https://github\.com/\S+", "", text), written) else (
+        text.split(": ")[0] + "." + "".join("\n" + u for u in re.findall(r"https://github\.com/\S+", text)))
 
 
 def handle(message, source):
@@ -268,6 +309,8 @@ def handle(message, source):
             todo = state["todo"][message["id"]] = {"requests": requests, "from": len(state["refs"])}
             keep()
         requests, n = todo["requests"], todo["from"]
+        on = bool(autostart.settings())
+        auto = on and message.get("own") is True
         all_repos, lines, made, unsure, missing = known(), [], [], False, False
         for r in requests:
             at = n + len(made)
@@ -287,13 +330,15 @@ def handle(message, source):
             else:
                 repo, text = repo_for(r, message, source, all_repos), r["summary"]
                 kind = "hotfix" if r["kind"] == "bug" and r["urgent"] is True else None
-            add(repo, text, kind, ref)
+            add(repo, text, kind, ref, auto)
             made.append((ref, text))
             unsure = unsure or not repo
             lines.append("• %s%s: %s" % ("Urgent bug" if kind == "hotfix" else WORK[r["kind"]].capitalize(), " in " + repo if repo else "", text))
         if made:
             record(message, made)
             state["refs"] = state["refs"][:n] + [r for r, _ in made]
+            if on and message.get("to"):
+                state["to"] = message["to"]
         state["review"] = missing
-        return done(("Added to the backlog. It starts when someone picks it up.\n" if made else "") + "\n".join(lines)
+        return done(("Added to the backlog. %s\n" % ("It starts by itself when there is room, and I will say so here." if auto else "It starts when someone picks it up.") if made else "") + "\n".join(lines)
                     + ("\nWhich project it belongs to is worked out when it is planned." if unsure else ""))

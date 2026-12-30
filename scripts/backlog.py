@@ -158,6 +158,13 @@ def mark(b, item, state, ref=False, suffix=""):
     b.lines[item["n"]] = "- [%s] (%s) %s%s" % (state, repo or ANY, rest.rstrip() + suffix if suffix else rest, end)
 
 
+def spend(b, item):
+    """Take the [auto] marker off a line: someone is trying it now, so it never starts by itself again."""
+    m = re.match(r"^(- \[.\] (?:\([^()\n]+\) )?(?:\[(?:hotfix|review)\]\s*)*)\[auto\]\s*", b.lines[item["n"]])
+    if item["auto"] and m:
+        b.lines[item["n"]] = m.group(1) + b.lines[item["n"]][m.end():]
+
+
 def options(args, flags, valued):
     pos, opt = [], {}
     it = iter(args)
@@ -253,6 +260,7 @@ def cmd_take(args):
             if not item:
                 die("nothing open" + (" for " + repo if repo else ""), 3)
         mark(b, item, "~", ref=True)
+        spend(b, item)
         b.save()
     item["state"] = "taken"
     print(json.dumps(public(item), indent=2, ensure_ascii=False))

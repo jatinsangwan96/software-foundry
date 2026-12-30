@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start Claude sessions in the background, and tell whether one is still running.
 
-Used by serve.py (the backlog page) and parts.py (the parts of a job). It has no command of its own.
+Used by starts.py (requests from the backlog) and parts.py (the parts of a job). It has no command of its own.
 """
 import json
 import os
@@ -12,8 +12,8 @@ import time
 
 BLIND = 600    # seconds a session counts as running while its state cannot be read
 SETTLE = 30    # seconds a new session gets before it counts as gone
-# What a Claude session leaves in the environment of the commands it runs. A job is not its child.
-SESSION_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(CHILD|ENTRYPOINT|EXECPATH|MESSAGING|SESSION|STARTER)\w*)$")
+# What a Claude session leaves in the environment of the commands it runs. A job is not its child, and never gets the bot's tokens.
+SESSION_ENV = re.compile(r"^(FOUNDRY_SLACK_\w+|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(CHILD|ENTRYPOINT|EXECPATH|MESSAGING|SESSION|STARTER)\w*)$")
 
 
 def clean_env():
@@ -55,10 +55,10 @@ def stop(sid):
         return False
 
 
-def launch(prompt, cwd):
+def launch(prompt, cwd, options=(), env=None):
     """Start a session in a folder. (None, its id), or (error, None); the id is "" when it may have started."""
     try:
-        p = subprocess.run([claude(), "--bg", prompt], cwd=cwd, env=clean_env(),
+        p = subprocess.run([claude(), "--bg"] + list(options) + (["--"] if options else []) + [prompt], cwd=cwd, env=dict(clean_env(), **(env or {})),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
         return "The claude command was not found.", None

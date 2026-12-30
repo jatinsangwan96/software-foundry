@@ -2,6 +2,8 @@
 
 This is how every orchestrator skill moves a job forward. A job of type `review` (someone else's PR) follows `review-jobs.md` instead of § By status, and a job whose work is in several repos, and each of its parts, follows `parts.md` where that differs. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
 
+A session told that it is locked also follows `locked.md`, which wins where the two differ.
+
 ## Preflight (once per run)
 A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and run them for each repo once its part is driven.
 1. Read `<repo_path>/.claude/foundry/config.json`. `repo_path` is always the main checkout (config-schema § Where it lives), so the file is the same from every worktree. If it is missing, stop and ask the user to run `/foundry:init`.

@@ -13,7 +13,7 @@ The queue every request passes through. The file is `~/.claude/foundry/backlog.m
 
 - One request per line: the repo in parentheses (`any`, or none at all, when the plan should decide which repos it needs), the markers, the request in plain words, its ref in braces.
 - `[ ]` is open, `[~]` is taken with no job yet, `[x]` has a job, named after the arrow, or was closed with a reason.
-- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. `[auto]` says the request may start with nobody at the keyboard. Nothing starts such lines by itself yet; `/foundry:next` treats them like any other.
+- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. `[auto]` says the request may start with nobody at the keyboard. `scripts/autostart.py` starts only these, once each, and only when the user turned it on (chat.md § Starting by itself).
 - The user may add or edit lines by hand, with no ref. Headings and notes between the lines are theirs.
 
 ## Changing it
