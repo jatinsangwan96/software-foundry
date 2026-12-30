@@ -10,6 +10,8 @@ How a message to a bot becomes a line in the backlog. `scripts/intake.py` does i
 
 **Told something, or just talked to,** it answers like a colleague, in a sentence or two. A second small call writes the answer, and only from facts looked up on this machine: who runs it, what waits for their yes, whether commits are signed in each repo, how far this thread's requests are. A rule someone gives it changes nothing by itself; the user hears of it.
 
+**Asked how far things are,** it looks: each open pull request of the thread, or of the channel's last 14 days, with its reviews and approvals on GitHub, whether it was reviewed here and whose turn it is, and what else it has from there. Anyone of the workspace may ask.
+
 **A thread that began by tagging the bot** needs no tag for its replies. The same call decides whether a reply is meant for the bot; when people only talk to each other it stays quiet, and keeps their words with the request.
 
 **One thread, one job.** Another tag in the same thread adds its words to a request that still waits. Once work has started, they are kept in the job's `said-later.md` for `/foundry:status` to show. When everything the thread asked for is over, it is a new request. A review that lacked its address is queued when the address comes. When a review was posted and someone of the team asks for another look in its thread, the next round starts (with new commits; without any, the bot says so), and what they wrote goes with it. The answer always says which of these happened. A request waits until someone starts it, unless it may start by itself (below). Seeing the same message twice changes nothing.
