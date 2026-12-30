@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Product questions that a review raised: asked where the product people are, and brought back to the review.
+"""Product questions that a review or a bug report raised: asked in the thread it came from, and brought back.
 
-A pull request can depend on something no code settles: what users should be able to do. In a review such a point is
-easily lost once the pull request is merged. The approver writes it down apart (decision.md § Product questions). When
-the review is posted it is kept in the job's product.json; a chat's listener asks it in the channel the owner chose, tags
-the people they named, and keeps the replies. Once every question of a review is settled, its next round starts, and
-the decisions go into the review. Used by reviews.py, intake.py and the listeners. It has no command of its own.
+A change can depend on something no code settles: what users should be able to do. Such a point is easily lost once a
+pull request is merged. The approver of a review and the writer of a bug report put it down apart (decision.md or spec.md
+§ Product questions). It is kept in the job's product.json; a chat's listener asks it in the thread the review or the
+bug belongs to, tags whoever can decide it, and keeps the replies. Once every question of a review is settled, its next
+round starts and the decisions go into the review; for a bug the owner hears it, since the job waits for them. Used by
+reviews.py, intake.py and the listeners. It has no command of its own.
 
-product.json: {"questions": [{"id", "round", "text", "at", "asked": {"channel", "ts", "at"}, "decision", "decided_at",
-"in_review"}], "answers": [{"ts", "who", "text", "link", "thread"}], "brought"}. asked.ts is empty while nobody knows
-whether the chat took the message. in_review is the round whose review says what was decided. brought is the round
-that was over when the next one was asked for. Several threads and commands change the file: only through change().
+product.json: {"questions": [{"id", "round", "text", "at", "asked": {"channel", "thread", "ts", "at"}, "no", "held",
+"decision", "decided_at", "in_review"}], "answers": [{"ts", "who", "text", "link", "thread"}], "brought"}. asked.ts is
+empty while nobody knows whether the chat took the message. no is the number people see: one thread can hold the
+questions of several jobs. held says why it was not asked; the owner was told. in_review is the round whose review
+says what was decided. brought is the round that was over when the next one was asked for. Several threads and commands
+change the file: only through change().
 """
 import contextlib
 import fcntl
@@ -38,6 +41,9 @@ open, a reply that does not say which one it means, by its number or its subject
 SHAPE = {"type": "object", "required": ["questions"], "properties": {"questions": {"type": "array", "maxItems": 10, "items": {
     "type": "object", "required": ["number", "changed", "state", "decision"], "properties": {
         "number": {"type": "integer"}, "changed": {"type": "boolean"}, "state": {"enum": ["settled", "open", "same"]}, "decision": {"type": "string"}}}}}}
+
+
+LISTEN = 7 * 24 * 3600  # how long after a decision a reply can still change it
 
 
 def file(job_dir):
@@ -69,9 +75,10 @@ def plain(text):
 
 
 def written(job_dir):
-    """The questions in decision.md, each with its example, options and suggestion."""
+    """The questions in the review's draft, or in the report of a bug, each with its example, options and suggestion."""
+    review = repos.read(os.path.join(job_dir, "job.json")).get("type") == "review"
     try:
-        with open(os.path.join(job_dir, "decision.md"), encoding="utf-8") as f:
+        with open(os.path.join(job_dir, "decision.md" if review else "spec.md"), encoding="utf-8") as f:
             m = re.search(r"^## Product questions[^\n]*\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S | re.I)
     except OSError:
         m = None
@@ -108,95 +115,141 @@ def note_down(job_dir, n, questions, said=()):
                 data["questions"].append({"id": len(data["questions"]) + 1, "round": n, "text": t, "at": time.time()})
 
 
-def where():
-    """{"channel", "name", "tag": {id: name}, "since"} of the channel that is asked, or None."""
+def people():
+    """{"tag": {id: {"name", "about"}}, "since"}: who can decide on the product, or None while questions are not asked."""
     s = repos.read(os.path.join(board.home(), "settings.json")).get("slack")
     d = s.get("decisions") if isinstance(s, dict) else None
-    return d if isinstance(d, dict) and d.get("channel") else None
+    return d if isinstance(d, dict) and d.get("tag") else None
+
+
+def bug(job):
+    return board.kind(job) == "bug" and not job.get("parent")
 
 
 def every():
-    """(folder, job, product.json) of each review that raised a question."""
+    """(folder, job, product.json) of each job that raised a question."""
     for d, job in board.every_job(board.home()):
-        if job.get("type") == "review" and job.get("status") != "abandoned" and os.path.exists(file(d)):
+        if (job.get("type") == "review" or bug(job)) and job.get("status") != "abandoned" and os.path.exists(file(d)):
             yield d, job, read(d)
 
 
+def reported(job):
+    """Whether the report of a bug is finished, and waits for the owner."""
+    return bug(job) and job.get("status") == "plan" and job.get("waiting_on") == "you"
+
+
+def collect(_=None):
+    """Keep the questions of bug reports that are finished; those of a review are kept when it is posted."""
+    for d, job in board.every_job(board.home()):
+        new = fresh(d) if reported(job) else []
+        if new:
+            note_down(d, job.get("round") or 1, new)
+
+
 def to_ask(old=False):
-    """[(folder, job, its questions that nobody was asked yet)]: only of reviews that were really posted, and only
-    those raised since a channel was chosen. With old, the ones from before that: they wait until someone asks for them."""
-    since, out = (where() or {}).get("since") or 0, []
+    """[(folder, job, its questions that nobody was asked yet)]: only of reviews that were really posted and of finished
+    bug reports, and only those raised since it was set who decides. With old, the ones from before that, and those
+    that could not be asked: they wait until someone asks for them."""
+    since, out = (people() or {}).get("since") or 0, []
     for d, job, data in every():
         posted = {r.get("n") for r in job.get("rounds") or [] if r.get("id")}
-        qs = [q for q in data["questions"] if not q.get("asked") and not q.get("decision") and q.get("round") in posted and ((q.get("at") or 0) < since) == old]
+        qs = [q for q in data["questions"] if not q.get("asked") and not q.get("decision") and (reported(job) or q.get("round") in posted)
+              and (bool(q.get("held")) or (q.get("at") or 0) < since) == old]
         if qs:
             out.append((d, job, qs))
     return out
 
 
 def ask_now(job_dir):
-    """Ask the older questions of one review after all."""
+    """Ask the older questions of one job after all, or try those again that could not be asked."""
     with change(job_dir) as data:
         for q in data["questions"]:
             if not q.get("asked") and not q.get("decision"):
-                q["at"] = time.time()
+                q.update(at=time.time(), held=None)
 
 
-def words(job, questions):
-    pr = job.get("pr") or {}
-    said = "%s from the review of %s (%s)" % ("A product question" if len(questions) == 1 else "%d product questions" % len(questions), board.name(job), pr.get("url") or "")
-    body = "\n\n".join("%s*%s*%s" % ("%d. " % q["id"] if len(questions) > 1 else "", first(q["text"]).replace("*", ""), "".join("\n" + x for x in q["text"].split("\n")[1:])) for q in questions)
-    return "%s:\n\n%s\n\nThe code cannot settle this, so it needs one of you. Please answer in this thread. I bring what you decide to the pull request, or to the person who runs me if it is merged by then." % (said, body)
-
-
-def asked(job_dir, questions, channel, ts):
-    """Note where questions were asked; without a channel, that they were not after all."""
+def hold(job_dir, questions, why):
     ids = {q["id"] for q in questions}
     with change(job_dir) as data:
         for q in data["questions"]:
             if q["id"] in ids:
-                q["asked"] = {"channel": channel, "ts": ts, "at": time.time()} if channel else None
+                q["held"] = why
+
+
+def words(job, questions, start=1):
+    """The message for the thread. start is the number of its first question there."""
+    url, one = (job.get("pr") or {}).get("url"), len(questions) == 1
+    said = ("The review of %s raised" % url if url else "Looking into this bug raised") + (" a product question" if one else " %d product questions" % len(questions)) + " that the code cannot settle."
+    body = "\n\n".join("%s*%s*%s" % ("" if one and start == 1 else "%d. " % n, first(q["text"]).replace("*", ""), "".join("\n" + x for x in q["text"].split("\n")[1:])) for n, q in enumerate(questions, start))
+    return "%s\n\n%s\n\nPlease answer here in the thread, and I take it from there. If someone else decides this, please tag them." % (said, body)
+
+
+def next_number(channel, root):
+    return 1 + max([q.get("no") or 0 for _, _, data in every() for q in data["questions"] if there(q, channel, root)], default=0)
+
+
+def asked(job_dir, questions, channel, root, ts, start=1):
+    """Note where questions were asked; without a channel, that they were not after all."""
+    ids = [q["id"] for q in questions]
+    with change(job_dir) as data:
+        for q in data["questions"]:
+            if q["id"] in ids:
+                q["asked"] = {"channel": channel, "thread": root, "ts": ts, "at": time.time()} if channel else None
+                q["no"] = start + ids.index(q["id"]) if channel else None
 
 
 def unsure():
-    """[(folder, job, questions, channel, when)] that were sent without an answer from the chat."""
+    """[(folder, job, questions, where)] that were sent without an answer from the chat."""
     out = []
     for d, job, data in every():
         qs = [q for q in data["questions"] if q.get("asked") and not q["asked"].get("ts")]
         if qs:
-            out.append((d, job, qs, qs[0]["asked"]["channel"], qs[0]["asked"].get("at") or 0))
+            out.append((d, job, qs, qs[0]["asked"]))
     return out
 
 
-def there(q, channel, ts):
+def there(q, channel, root):
     a = q.get("asked") or {}
-    return a.get("channel") == channel and a.get("ts") == ts
+    return a.get("channel") == channel and a.get("thread") == root
 
 
-def thread(channel, ts):
-    """The folder of the review whose questions were asked with that message, or None."""
-    return next((d for d, _, data in every() if ts and any(there(q, channel, ts) for q in data["questions"])), None)
+def heard(channel, root, ts):
+    """[(folder, job, questions)] that a message in a thread may be about: asked before it, and open or decided lately."""
+    out = []
+    for d, job, data in every():
+        qs = [q for q in data["questions"] if root and there(q, channel, root) and q["asked"].get("ts") and float(q["asked"]["ts"]) < float(ts)
+              and (not q.get("decision") or time.time() - (q.get("decided_at") or 0) < LISTEN)]
+        if qs:
+            out.append((d, job, qs))
+    return out
 
 
-def answer(job_dir, channel, ts, reply):
+def answer(channel, root, reply):
     """Keep a reply, and say what it changes: ([questions settled by it], [those it opened again]). A decision can be
     taken back or changed later too. reply is {ts, who, text, link}."""
     import intake
-    with change(job_dir) as data:
-        if all(a["ts"] != reply["ts"] for a in data["answers"]):
-            data["answers"].append(dict(reply, thread=ts))
-    mine = {q["id"]: q for q in data["questions"] if there(q, channel, ts)}
+    mine, talk = {}, {}
+    for d, job, qs in heard(channel, root, reply["ts"]):
+        with change(d) as data:
+            if all(a["ts"] != reply["ts"] for a in data["answers"]):
+                data["answers"].append(dict(reply, thread=root))
+        talk.update({a["ts"]: a for a in data["answers"] if a.get("thread") == root})
+        mine.update({q["no"]: (d, job, q) for q in qs})
+    if not mine:
+        return [], []
     said = "THE QUESTIONS:\n%s\n\nTHE REPLIES:\n%s" % (
-        "\n\n".join("%d. %s%s" % (i, q["text"], "\nNoted so far: " + q["decision"] if q.get("decision") else "") for i, q in mine.items()),
-        "\n".join("%s: %s" % (a["who"], a["text"]) for a in data["answers"] if a.get("thread") == ts)[-8000:])
+        "\n\n".join("%d. %s%s%s" % (no, q["text"], "\nIt is about: " + (board.name(job) if len({x[0] for x in mine.values()}) > 1 else "this thread"),
+                                   "\nNoted so far: " + q["decision"] if q.get("decision") else "") for no, (_, job, q) in sorted(mine.items())),
+        "\n".join("%s: %s" % (a["who"], a["text"]) for _, a in sorted(talk.items(), key=lambda x: float(x[0])))[-8000:])
     found = intake.answer(SETTLE, SHAPE, said, "questions")
     settled, opened = [], []
-    with change(job_dir) as data:  # read again: a review may have been posted while the model read
-        now = {q["id"]: q for q in data["questions"]}
-        for r in found:
-            i = r.get("number") if isinstance(r, dict) else None
-            q = now.get(i) if i in mine else None
-            if not q or q.get("decision") != mine[i].get("decision") or q.get("decision") and r.get("changed") is not True:
+    for r in found:
+        d, _, was = mine.get(r.get("number") if isinstance(r, dict) else None) or (None, None, None)
+        if not d:
+            continue
+        with change(d) as data:  # read again: a review may have been posted while the model read
+            q = next((q for q in data["questions"] if q["id"] == was["id"]), None)
+            if not q or q.get("decision") != was.get("decision") or q.get("decision") and r.get("changed") is not True:
                 continue
             text = " ".join(str(r.get("decision") or "").split())[:400]
             if r.get("state") == "settled" and text and text != q.get("decision"):
@@ -225,13 +278,21 @@ def ready(job_dir):
 
 def bring(_=None):
     """Bring what was decided to its pull request, by asking for the next round once. For one that is merged or closed
-    there is no next round, so the owner is told. It goes by what is written down, so nothing is lost when a try fails."""
+    there is no next round, and a bug waits for the owner anyway: then the owner is told. It goes by what is written
+    down, so nothing is lost when a try fails."""
     import autostart
     import intake
     import reviews
     for d, job, data in every():
         new = [q for q in data["questions"] if q.get("decision") and not q.get("in_review")]
         over, n = job.get("status") == "done", job.get("round") or 1
+        if new and bug(job) and (over or ready(d)):
+            autostart.note("product-%s-%s" % (job["id"], "-".join(str(q["id"]) for q in new)), "Decided in the thread of %s %s:\n%s\n%s" % (
+                board.code(job), board.name(job), "\n".join("• " + q["decision"] for q in new), "Go on with it: /foundry:status " + board.code(job) if reported(job) else "The job has gone on already, so please check that it does this."))
+            note_down(d, n, [], new)
+            continue
+        if bug(job):
+            continue
         if not new or not over and (job.get("status") != "posted" or not ready(d) or data.get("brought") == n or not autostart.settings()):
             continue
         try:

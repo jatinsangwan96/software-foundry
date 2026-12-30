@@ -57,6 +57,18 @@ The spec is also the report the user reads before anything is built, so replace 
 - `## Cause`: why, with each file and line. Say how sure it is: **shown** (tried, or it follows from the code), or **likely**, with what would settle it. Never present a guess as the cause.
 - `## Proposed fix`: what would change, what else it touches, and any other way that was weighed.
 
+When what should happen instead is for whoever decides on the product to say, and neither the code, the repo's rules nor the thread settles it, add `## Product questions` at the end, three at most, for someone who reads no code. Foundry asks them in the thread the bug came from, so nothing private goes in:
+
+```
+1. <the question, in one plain sentence>
+   Example: <what a user would notice>
+   A: <one way>
+   B: <the other way>
+   Suggestion: <A or B, and why>
+```
+
+Write the proposed fix for the answer you suggest, and say so. When the job folder has a `product.json`, work from its decisions and never ask again what it holds.
+
 When no cause is found, say what was ruled out and what is needed to go on, and put it in Unknowns.
 
 ## Rules

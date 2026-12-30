@@ -21,7 +21,7 @@ A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and
 **design** → dispatch `foundry:foundry-designer` → `design.md` and `mockup.html` → **plan**.
 
 **plan** (a stop) → set `waiting_on: you` and `wait: "Approve the plan"`.
-- Show the user: the summary, the version, the branch, the complexity and the builder model it gives (loop.md § Agent prompts, Builder model), the size with its reason (loop.md § Building places), the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`).
+- Show the user: the summary, the version, the branch, the complexity and the builder model it gives (loop.md § Agent prompts, Builder model), the size with its reason (loop.md § Building places), the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`). For a bug with `## Product questions`, also those, with what `J/product.json` says was decided. When a decision differs from what the plan assumes, have the spec-writer change the plan by it first; when one is still open, say so and let the user settle it (`reviews.py decided J <number> "<what, and by whom>"`).
 - Run any interactive skill mapped to `spec` or `design` here, in the user's session.
 - AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
 - **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.

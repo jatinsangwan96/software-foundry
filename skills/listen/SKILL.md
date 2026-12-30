@@ -1,7 +1,7 @@
 ---
 name: listen
 description: Connect a Slack bot to the foundry backlog - walk through making the bot, then start, stop or check the listener. Tagging the bot adds a request to the backlog, and starts it by itself if you turn that on.
-argument-hint: "[setup | start | stop | status | auto on | auto off | posting on | posting off | answers on | answers off | watch [off] #channel | decisions #channel names | hello]"
+argument-hint: "[setup | start | stop | status | auto on | auto off | posting on | posting off | answers on | answers off | watch [off] #channel | decisions names | hello]"
 disable-model-invocation: true
 ---
 
@@ -14,7 +14,7 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/slack.md and ${CLAUDE_PLUGIN_ROOT}/
 - `posting on` or `posting off`: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/reviews.py posting on` (or `off`) and show what it says. Before `on`, tell the user what it means, and go on when they agree: every review foundry finishes, asked for in the chat or here, is posted under their GitHub account without them reading it first, approvals included.
 - `answers on` or `answers off`: run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/autostart.py answers on` (or `off`) and show what it says. Before `on`, tell the user what it means, and go on when they agree: a question someone of the workspace asks the bot is answered in the thread, from the code, without them reading the answer first.
 - `watch`: run `listen_slack.py watch` with what follows it, and show what it says. Before the first channel, tell the user what it means (chat.md § The owner, tagged): a colleague who tags them there gets a review, posted under their account when `posting` is on. Then give the one step in the app's settings that slack.md names.
-- `decisions`: run `listen_slack.py decisions` with what follows it, and show what it says. Before it is set, say what it means: when a review raises something only the product people can decide, the bot asks it in that channel and tags them, without the user reading it first.
+- `decisions`: run `listen_slack.py decisions` with what follows it (each name in quotes, with `: what they decide` when the user says it), and show what it says. Before it is set, say what it means: when a review or a bug raises something only the product people can decide, the bot asks it in that thread and tags one or two people, without the user reading it first.
 - `hello`: step 7 of § Setup.
 - Nothing, or `setup`: run `status`. If it is listening, show that and finish. Otherwise go through the steps below, skipping what `status` says is done.
 
