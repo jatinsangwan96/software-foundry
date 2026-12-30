@@ -61,7 +61,8 @@ class Sessions:
         live = self.live()
         with self.change() as data:
             s = data.get(ref)
-            if s and not s.get("error") and running(s, live):
+            stuck = s and s.get("auto") and waiting((live or {}).get(s.get("session")) or {})  # locked, so nobody can answer it: it is done
+            if s and not s.get("error") and running(s, live) and not stuck:
                 return False
             data[ref] = {"session": None, "at": time.time(), "error": None, "auto": auto, "times": self.before(s)}
             return True

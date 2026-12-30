@@ -351,7 +351,12 @@ def record(message, made):
                   ("\n## Said before it\n\n%s\n" % before if before else "") + ("\n## Said after it\n\n%s\n" % quote(message["after"]) if message.get("after") else "")))
 
 
-def later(message, path):
+def later(message, path, once=False):
+    """Add words to what was said later. once: not again when a second try comes by with the same message."""
+    if once and message.get("link") and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            if "Message: %s\n" % message["link"] in f.read():
+                return
     with open(path, "a", encoding="utf-8") as f:
         f.write("\n## Said later\n\n%s\n%s\n" % (about(message), quote(message["text"])))
 
@@ -481,12 +486,13 @@ def standing(all_reviews, head, me):
     return bool(yes), any(reviews.login(r) == me and r.get("commit_id") == head for r in yes)
 
 
-def sift(prs, own, whole):
+def sift(prs, own, whole, any_author=False):
     """[(what, address, more)] for pull requests, in their order. what is "new" (more: its repo), "round" (its folder
-    and job), or why it is left alone. whole: one that anybody approved is left alone too. Nothing is changed here."""
+    and job), or why it is left alone. whole: one that anybody approved is left alone too.
+    any_author: the own pull requests of the person who runs this as well. Nothing is changed here."""
     import backlog
     with backlog.Backlog() as b:
-        waiting = [i["text"].lower() for i in b.items() if i["state"] != "done"]
+        waiting = [i["text"].lower() for i in b.items() if i["state"] != "done" and i["type"] == "review"]
     all_repos = {home_of(x): x for x in known()}
     paths, names = repos.paths(), {}
 
@@ -504,7 +510,7 @@ def sift(prs, own, whole):
             if now.get("state") != "open":
                 return "closed", url, None
             me = names.get(repo) or names.setdefault(repo, reviews.gh(at, "user")["login"])
-            if reviews.login(now) == me:
+            if reviews.login(now) == me and not any_author:
                 return "own", url, None
             head, (d, job) = now["head"]["sha"], review_of(remote, n)
             given = []
@@ -575,8 +581,8 @@ def carry_out(message, state, plan):
             continue
         if s["adopt"]:
             adopt(s["dir"], board.read_json(os.path.join(s["dir"], "job.json")), s["ref"])
+        later(message, os.path.join(s["dir"], "said-later.md"), True)
         if s["ref"] not in reviews.rounds_due():
-            later(message, os.path.join(s["dir"], "said-later.md"))
             reviews.due(s["ref"], message.get("who") or "")
         lines.append("• %s, the new commits: round %d" % (s["url"], s["round"]))
     if steps and plan["on"] and message.get("to"):  # whoever asked last hears how it goes
@@ -731,7 +737,7 @@ def how_far(prs):
     """[(state, line)] for pull requests: how each stands on GitHub, and with the reviews made here."""
     import backlog
     with backlog.Backlog() as b:
-        waiting = [i["text"].lower() for i in b.items() if i["state"] != "done"]
+        waiting = [i["text"].lower() for i in b.items() if i["state"] != "done" and i["type"] == "review"]
     of, paths, jobs = {home_of(x): x for x in known()}, repos.paths(), [(d, j) for d, j in board.every_job(board.home()) if j.get("type") == "review" and j.get("status") != "abandoned"]
 
     def one(pr):
@@ -907,6 +913,13 @@ def handle(message, source):
         on = bool(autostart.settings())
         auto = on and message.get("own") is True
         all_repos, lines, made, unsure, missing = known(), [], [], False, False
+        if "looks" not in todo:  # asked of GitHub before anything is added, and kept: a second try goes the same way
+            todo["looks"], one_ = {}, sum(x["kind"] == "review" for x in requests) == 1
+            for pr in [pull_request(r, message, one_) for r in requests if r["kind"] == "review"]:
+                if pr and review_of(("%s/%s" % pr[:2]).lower(), pr[2])[1]:  # reviewed here before: what is wanted is another look
+                    todo["looks"]["%s/%s/%s" % pr] = sift([pr], message.get("own") is True, False, True)[0]
+            state["todo"][message["id"]] = todo
+            keep(state_path, state)
         answers, joined = 0, []
         for r in requests:
             at, mine = n + len(made) + len(joined), auto
@@ -923,20 +936,23 @@ def handle(message, source):
                     lines.append("• %s/%s is not set up in foundry, so I cannot review there." % pr[:2])
                     continue
                 kind, text = "review", "https://github.com/%s/%s/pull/%s" % pr
-                if review_of(("%s/%s" % pr[:2]).lower(), pr[2])[1]:  # reviewed here before: what is wanted is another look
-                    x = sift([pr], message.get("own") is True, False)[0]
+                x = todo["looks"].get("%s/%s/%s" % pr)
+                if x:
                     if x[0] == "round" and on:
                         plan = lay_out(message, {"refs": state["refs"][:n] + [q for q, _ in made] + joined}, [x], auto, on)
                         lines += [s + ". I will say so here." for s in carry_out(message, state, plan)]
                         joined = joined + [plan["steps"][0]["ref"]]
                         continue
-                    if x[0] == "going":
-                        later(message, os.path.join(x[2], "said-later.md"))
+                    if x[0] in ("going", "same", "round"):  # what they say about it belongs to the next look, whenever that is
+                        d = x[2] if x[0] == "going" else review_of(("%s/%s" % pr[:2]).lower(), pr[2])[0] if x[0] == "same" else x[2][0]
+                        if d and message.get("own") is True:
+                            later(message, os.path.join(d, "said-later.md"), True)
                     said = {"round": "it has new commits, and the next round starts when someone picks it up", "going": "I am reviewing it now", "closed": "it is merged or closed",
                             "same": "there are no new commits since my review. Push the changes, then ask me again", "approved": "I approved it as it is now",
-                            "waits": "it waits for my review already", "outside": "I reviewed it, and another look waits for the person who runs me"}.get(x[0])
-                    if x[0] in ("round", "outside"):
-                        autostart.note("%s-again-%s" % (message["key"], message["id"].replace(".", "-")), "Another look is asked for: %s\n%s" % (text, message.get("link") or ""))
+                            "waits": "it waits for my review already", "outside": "I reviewed it, and another look waits for the person who runs me",
+                            "refused": "GitHub did not let me look at it, so the person who runs me has to"}.get(x[0])
+                    if x[0] in ("round", "outside", "refused"):
+                        autostart.note("%s-again-%s-%s-%s" % (message["key"], message["id"].replace(".", "-"), pr[1].lower(), pr[2]), "Another look is asked for%s: %s\n%s" % (", and GitHub refused it to me" if x[0] == "refused" else "", text, message.get("link") or ""))
                     if said:
                         lines.append("• %s: %s." % (text, said))
                         continue
