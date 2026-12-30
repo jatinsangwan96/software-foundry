@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Start backlog requests marked [auto] with nobody at the keyboard, and tell what became of them.
+"""Start backlog requests marked [now] or [auto] with nobody at the keyboard, and tell what became of them.
 
   autostart.py on [--at-once N] [--a-day N]   let them start by themselves: N at work at a time (1), and
                                               N in any 24 hours (5). Kept in settings.json
   autostart.py off                            start nothing more; what is running goes on
   autostart.py answers [on|off]               whether the answer to a question asked in the chat is posted there
                                               without asking. Off unless turned on
+  autostart.py pause | resume                 hold everything that would start by itself, [now] too, or go on. What was
+                                              approved is still built (places.py)
+  autostart.py notes [done <ref>]             what the owner is to be told alone; done: it was read
   autostart.py status                         whether it is on, and what works, waits and is queued
 
-It is off until someone turns it on. A chat's listener does the work, by calling tick() and news() while
-it runs (references/intake/chat.md § Starting by itself). Only a line marked [auto] ever starts, once: if
-that fails, it stays in the backlog for a person. Its session is locked (locked.py): it goes as far as the plan or the
+[now] is the user's own word and needs no leave: it starts as an ordinary session. [auto] came from a chat, and starts only
+once someone turned that on. The page server calls finish() and tick() every 20 seconds (serve.py); a chat's listener calls
+news() and posts it (references/intake/chat.md § Starting by itself). A marked line starts once: if
+that fails, it stays in the backlog for a person. The session of an [auto] line is locked (locked.py): it goes as far as the plan or the
 finished review, and the user goes on from there in a session of their own. A job that waits for a person, or is being built, does not count as at work: building has places of its own (places.py).
 """
 import contextlib
@@ -73,7 +77,24 @@ def settings():
     a = repos.read(home("settings.json")).get("auto")
     if not isinstance(a, dict) or a.get("on") is not True:
         return None
+    return limits()
+
+
+def limits():
+    """{at_once, a_day}, for whatever starts by itself."""
+    a = repos.read(home("settings.json")).get("auto")
+    a = a if isinstance(a, dict) else {}
     return {"at_once": whole(a.get("at_once"), 1), "a_day": whole(a.get("a_day"), 5)}
+
+
+def paused():
+    a = repos.read(home("settings.json")).get("auto")
+    return isinstance(a, dict) and a.get("paused") is True
+
+
+def pause(on):
+    with change("settings") as data:
+        data["auto"] = dict(data["auto"] if isinstance(data.get("auto"), dict) else {}, paused=bool(on))
 
 
 # ---- what is going on ----
@@ -133,10 +154,18 @@ def look(sessions):
     return mine, jobs, by_ref, live, {r for r in going if at_work(mine[r], by_ref.get(r), jobs, live)}
 
 
-def queued(tried):
-    """Open [auto] lines that were never tried, urgent ones first."""
+def own_word(sessions, jobs, by_ref, live):
+    """({ref: entry} started on the user's word, those of them at work, the live sessions)."""
+    own = {r: s for r, s in sessions.get().items() if s.get("now")}
+    if own and live == {}:  # nothing from a chat was going, so nobody asked
+        live = sessions.live(ask=True)
+    return own, {r for r, s in own.items() if live is not None and not (r in by_ref and by_ref[r].get("status") in OVER) and at_work(s, by_ref.get(r), jobs, live)}, live
+
+
+def queued(tried, chat=True):
+    """Open lines that start by themselves and were never tried, urgent ones first: [now], and [auto] where chat says so."""
     with backlog.Backlog() as b:
-        items = [i for i in b.items() if i["state"] == "open" and i["auto"] and i["ref"] not in tried]
+        items = [i for i in b.items() if i["state"] == "open" and (i["now"] or i["auto"] and chat) and i["ref"] not in tried]
     return sorted(items, key=lambda i: i["type"] != "hotfix")
 
 
@@ -149,18 +178,33 @@ def today(mine):
     return sum(sum(t > time.time() - DAY for t in (s.get("times") or []) + ([s["at"]] if s.get("session") is not None else [])) for s in mine.values())
 
 
+def no_room(sessions):
+    """(why nothing more may start by itself now, or ""; {ref: job}; the refs at work)."""
+    if paused():
+        return "Paused", {}, set()
+    allowed = limits()
+    if places.too_busy():  # many may be asked for at once
+        return "This Mac has too much to do right now", {}, set()
+    mine, jobs, by_ref, live, busy = look(sessions)
+    own, at, live = own_word(sessions, jobs, by_ref, live)
+    busy = busy | at
+    if live is None:
+        return "Claude Code does not say what is running", by_ref, busy
+    if len(busy) >= allowed["at_once"]:
+        return "%d at work already, which is the limit" % len(busy), by_ref, busy
+    if today({**mine, **own}) >= allowed["a_day"]:
+        return "%d started in the last 24 hours, which is the limit" % allowed["a_day"], by_ref, busy
+    return "", by_ref, busy
+
+
 def tick(sessions):
     """Start the next request, if there is one and there is room. Its ref, or None."""
-    allowed = settings()
-    if not allowed:
-        return None
-    wait, rounds = queued(sessions.get()), reviews.rounds_due()
+    chat = bool(settings())
+    wait, rounds = queued(sessions.get(), chat), reviews.rounds_due() if chat else []
     if not wait and not rounds:
         return None
-    if places.too_busy():  # many may be asked for at once
-        return None
-    mine, _, by_ref, live, busy = look(sessions)
-    if live is None or len(busy) >= allowed["at_once"] or today(mine) >= allowed["a_day"]:
+    why, by_ref, busy = no_room(sessions)
+    if why:
         return None
     wait = [i for i in wait if sum(thread(r) == thread(i["ref"]) for r in busy) < TOGETHER]
     if not wait and not rounds:
@@ -174,8 +218,8 @@ def tick(sessions):
             # its last session has not ended yet: it keeps its turn, and holds up nobody else
         if not wait:
             return None
-    ref = wait[0]["ref"]
-    starts.start([ref], sessions, auto=True)
+    ref, own = wait[0]["ref"], wait[0]["now"] and not wait[0]["auto"]  # a line that has both came from outside
+    starts.start([ref], sessions, auto=not own, now=own)
     return ref
 
 
@@ -185,7 +229,7 @@ def now(sessions):
     if not allowed:
         return None
     mine, _, _, live, busy = look(sessions)
-    return {"working": None if live is None else len(busy), "today": today(mine), "a_day": allowed["a_day"], "queued": len(queued(sessions.get()))}
+    return {"working": None if live is None else len(busy), "today": today(mine), "a_day": allowed["a_day"], "queued": len([i for i in queued(sessions.get()) if not i["now"]])}
 
 
 def finish(sessions):
@@ -373,12 +417,15 @@ def news(sessions, address):
             elif sid and live is not None and not running(s, live) and not j.get("waiting_on") and quiet(j) \
                     and not (s is entry and any(k.startswith("you:%s:" % j["id"]) and ":%s" % j.get("round") in k for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
                 say(ref, "ended:" + sid, "owner", "%s stopped before it was finished\n%s" % (what, how))
-    for ref, text in repos.read(home("notes.json")).items():
+    for ref, n in repos.read(home("notes.json")).items():
+        if isinstance(n, dict) and n.get("read"):  # on the page
+            continue
+        text = str(n.get("text")) if isinstance(n, dict) else n
         say(ref, "note:" + hashlib.sha256(text.encode()).hexdigest()[:12], "owner", text)
     for f in glob.glob(home("held", "*.md")):
         ref = os.path.basename(f)[:-3]
         say(ref, "held:%d" % os.path.getmtime(f), "owner", "Someone from outside your workspace wrote in the thread of a request. The job was not given their words.\nRead: " + f)
-    allowed, wait = settings(), queued(sessions.get())
+    allowed, wait = settings(), [i for i in queued(sessions.get()) if not i["now"]]
     if allowed and wait and today(mine) >= allowed["a_day"]:
         say("limit", time.strftime("%Y-%m-%d"), "owner", "%d started by themselves in the last 24 hours, which is the limit. Waiting: %d. They start when there is room again, or start them yourself on the backlog page." % (today(mine), len(wait)))
     return out
@@ -422,9 +469,25 @@ def quiet(job):
 
 
 def note(ref, text):
-    """Something for the owner alone, said the next time there is news."""
+    """Something for the owner alone: on the home page until it is read, and said in the chat the next time there is news."""
     with change("notes") as data:
-        data[ref] = text
+        data[ref] = {"text": text, "at": time.time()}
+
+
+def notes():
+    """[{ref, text, at}], the newest first. Those from before they had a time were said in the chat and are not shown."""
+    kept = repos.read(home("notes.json"))
+    return sorted(({"ref": r, "text": str(n["text"]), "at": n["at"]} for r, n in kept.items() if isinstance(n, dict) and n.get("text") and not n.get("read")
+                   and isinstance(n.get("at"), (int, float))), key=lambda n: -n["at"])
+
+
+def note_read(ref):
+    """Whether there was such a note. It is kept, so that the chat never says it anew."""
+    with change("notes") as data:
+        if not isinstance(data.get(ref), dict):
+            return False
+        data[ref]["read"] = True
+        return True
 
 
 def told(ref, key):
@@ -471,10 +534,12 @@ def cmd_answers(args):
 def cmd_status():
     allowed, sessions = settings(), starts.Sessions()
     mine, _, _, live, busy = look(sessions)
+    if paused():
+        print("paused: nothing starts by itself, until resume")
     if allowed:
         print("on: %d at work at a time, %d in 24 hours" % (allowed["at_once"], allowed["a_day"]))
     else:
-        print("off: every request waits until someone starts it")
+        print("off: only what the user marks [now] starts by itself")
     print("at work: %s; started in the last 24 hours: %d; queued to start: %d" % ("unknown" if live is None else len(busy), today(mine), len(queued(sessions.get()))))
 
 
@@ -483,6 +548,13 @@ def main(argv):
         cmd_on(argv[2:])
     elif argv[1:2] == ["answers"] and argv[2:] in ([], ["on"], ["off"]):
         cmd_answers(argv[2:])
+    elif argv[1:] in (["pause"], ["resume"]):
+        pause(argv[1] == "pause")
+        cmd_status()
+    elif argv[1:] == ["notes"]:
+        print("\n\n".join("%s  %s\n%s" % (n["ref"], time.strftime("%Y-%m-%d %H:%M", time.localtime(n["at"])), n["text"]) for n in notes()) or "nothing")
+    elif argv[1:3] == ["notes", "done"] and len(argv) == 4:
+        print("read" if note_read(argv[3]) else "there is no such note")
     elif argv[1:] in (["off"], ["status"]):
         {"off": cmd_off, "status": cmd_status}[argv[1]]()
     else:

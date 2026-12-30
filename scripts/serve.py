@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Serve foundry's pages (board, backlog, metrics) on this machine, and start jobs for them.
+"""Serve foundry's pages (board, backlog, metrics) on this machine, start jobs for them, and keep foundry's work going.
 
   serve.py start [port]    serve in the background, detached from this session. If an older version
                            of foundry's own server holds the port, it is replaced. Prints the URL
-  serve.py stop [port]     stop the server that start began, and nothing else
+                           On macOS, on the usual port, launchd then keeps it running from login on
+  serve.py stop [port]     stop the server that start began, and nothing else; it does not come back at login
   serve.py run <port> [--read-only]
                            serve in the foreground; --read-only refuses to start anything, for a
                            preview of the pages
@@ -11,6 +12,13 @@
 The port is 48484 unless given. The pages, with their css/ and js/, come from the plugin's dashboard/
 folder: / is the index, then /board, /backlog and /metrics. From foundry's
 home folder only board.json, metrics.json and the files under jobs/ are served.
+
+Every 20 seconds it makes a round (round_): it posts the reviews that are to be posted without asking, collects and brings
+back product questions, starts the next request marked [now] or [auto], and builds what waits for a place. So foundry
+works with no chat connected; a chat's listener only hears, asks and tells. What goes wrong is in serve.log.
+
+/api/add takes a new request, to start now or to keep for later, /api/pause holds or goes on with what starts by itself, and
+/api/note marks a note to the user as read: each like a start, from foundry's own page only.
 
 A job is answered here too: /api/job says what it waits for, /api/answer takes the user's answer and /api/ask a question
 about it (answers.py). Both are taken like a start: from foundry's own page only. A job's mockup is shown at /mockup/<folder>
@@ -28,7 +36,6 @@ import base64
 import fcntl
 import glob
 import hashlib
-import contextlib
 import http.server
 import json
 import mimetypes
@@ -52,6 +59,8 @@ import board  # noqa: E402
 import repos  # noqa: E402
 import answers  # noqa: E402
 import autostart  # noqa: E402
+import decisions  # noqa: E402
+import launchd  # noqa: E402
 import places  # noqa: E402
 from sessions import clean_env, everyone, running  # noqa: E402
 from starts import Sessions, jobs, start, waiting  # noqa: E402
@@ -59,7 +68,10 @@ from starts import Sessions, jobs, start, waiting  # noqa: E402
 PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
 MAX_START = 20                     # jobs one click may start
-FILL = 20                          # seconds between looks for a job that waits to be built
+LOOK = 20                          # seconds between two rounds
+LABEL = "foundry.serve"            # its name for launchd
+WORDS = 4000                       # characters a request may have
+PULL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+\b")
 PLAIN = "sandbox; default-src 'none'"
 MOCKUP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'"
 # Foundry's own pages run foundry's own scripts and nothing else, whatever a job's text may hold.
@@ -111,6 +123,7 @@ def view(sessions):
     with backlog.Backlog() as b:
         items = b.items()
     started, by_ref, live, out, auto = sessions.get(), jobs(), sessions.live(), [], bool(autostart.settings())
+    held = None
     for i in items:
         s, job = started.get(i["ref"]), by_ref.get(i["ref"])
         recent = s and time.time() - s["at"] < KEEP
@@ -138,7 +151,10 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
-        row["auto"] = auto and i["auto"] and not s and row["status"] == "open"
+        row["auto"] = (i["now"] or auto and i["auto"]) and not s and row["status"] == "open"
+        if row["auto"]:  # it starts by itself: say what it waits for
+            held = autostart.no_room(sessions)[0] if held is None else held
+            row["held"] = held
         out.append(row)
     return out
 
@@ -161,7 +177,7 @@ def own_policy(page):
     return OWN % "".join(" 'sha256-%s'" % base64.b64encode(hashlib.sha256(s).digest()).decode() for s in inline)
 
 
-def handler(port, read_only):
+def handler(port, read_only, hurry=lambda: None):
     token, sessions = secrets.token_urlsafe(24), Sessions()
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
 
@@ -196,7 +212,9 @@ def handler(port, read_only):
             if path == "/api/health":
                 return self.reply(200, {"app": "foundry", "version": VERSION, "home": backlog.home(), "read_only": read_only})
             if path == "/api/backlog":
-                return self.reply(200, {"items": view(sessions), "auto": autostart.now(sessions), "token": token, "max": MAX_START})
+                return self.reply(200, {"items": view(sessions), "auto": autostart.now(sessions), "paused": autostart.paused(), "repos": sorted(n for n, p in repos.paths().items() if repos.ready(p)), "token": token, "max": MAX_START, "read_only": read_only})
+            if path == "/api/notes":
+                return self.reply(200, {"notes": autostart.notes()[:50], "token": token})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
             if path == "/api/job":
@@ -256,6 +274,8 @@ def handler(port, read_only):
                 return self.reply(403, {"error": "Reload the page and try again."})
             if self.path in ("/api/answer", "/api/ask"):
                 return self.answer(answers.save if self.path == "/api/answer" else answers.ask)
+            if self.path in ("/api/add", "/api/pause", "/api/note"):
+                return self.answer({"/api/add": self.add, "/api/pause": self.pause, "/api/note": self.note}[self.path])
             if self.path != "/api/start":
                 return self.reply(404, {"error": "not found"})
             if read_only:
@@ -273,9 +293,42 @@ def handler(port, read_only):
                 return self.reply(400, {"error": "Start at most %d at once." % MAX_START})
             self.reply(200, {"errors": {r: e for r, e in start(refs, sessions).items() if e}})
 
+        def add(self, given):
+            words, repo, kind, ref = given.get("text"), given.get("repo"), given.get("type") or "feature", given.get("ref")
+            if not isinstance(words, str) or not words.strip():
+                raise answers.Refused(400, "Say what you want.")
+            if len(words) > WORDS:
+                raise answers.Refused(400, "That is too long: at most %d characters." % WORDS)
+            if kind not in ("feature", "hotfix", "review") or not isinstance(given.get("now"), bool) or not (isinstance(ref, str) and re.fullmatch(r"p[0-9a-f]{12}", ref)):
+                raise answers.Refused(400, "The request could not be read.")
+            if repo and repo not in repos.paths():
+                raise answers.Refused(400, "Foundry does not know this repo. Run /foundry:init in it.")
+            if kind == "review" and not PULL.search(words):
+                raise answers.Refused(400, "Give the full address of the pull request.")
+            try:
+                ref, _, old = backlog.add(repo or backlog.ANY, words.replace("\0", " "), kind, "now" if given["now"] else "", ref)
+            except SystemExit:
+                raise answers.Refused(400, "Say what you want in words.")
+            if given["now"] and not old:
+                hurry()
+            return {"ref": ref, "now": given["now"]}
+
+        def pause(self, given):
+            if not isinstance(given.get("on"), bool):
+                raise answers.Refused(400, "expected on: true or false")
+            autostart.pause(given["on"])
+            if not given["on"]:
+                hurry()
+            return {"paused": given["on"]}
+
+        def note(self, given):
+            if not isinstance(given.get("ref"), str) or not autostart.note_read(given["ref"]):
+                raise answers.Refused(404, "There is no such note.")
+            return {}
+
         def answer(self, do):
             if read_only:
-                return self.reply(403, {"error": "This is a preview, so it takes no answers."})
+                return self.reply(403, {"error": "This is a preview, so it changes nothing."})
             try:
                 size = int(self.headers.get("Content-Length", 0))
                 given = json.loads(self.rfile.read(size)) if 0 < size <= 262144 else None
@@ -296,18 +349,49 @@ def run(port, read_only=False):
         daemon_threads = True
         allow_reuse_address = True
 
-    server = Server(("127.0.0.1", port), handler(port, read_only))
+    soon = threading.Event()
+    server = Server(("127.0.0.1", port), handler(port, read_only, soon.set))
     if not read_only:
-        threading.Thread(target=build_next, daemon=True).start()
+        with open(pid_file(port), "w") as f:  # launchd starts it too, and stop must find it
+            f.write(str(os.getpid()))
+        threading.Thread(target=rounds, args=(soon,), daemon=True).start()
     server.serve_forever()
 
 
-def build_next():
-    """Start the jobs that wait to be built, as places come free."""
+def rounds(soon):
+    sessions = Sessions()
     while True:
-        time.sleep(FILL)
-        with contextlib.suppress(Exception, SystemExit):  # one bad look never ends the next
-            places.fill()
+        soon.wait(LOOK)
+        soon.clear()
+        round_(sessions)
+
+
+def round_(sessions):
+    """Everything foundry does by itself, once. What goes wrong in one step never keeps the others from happening."""
+    os.makedirs(backlog.home(), exist_ok=True)
+    with open(os.path.join(backlog.home(), "round.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:  # another server is at it
+            return False
+        for what, do in (("post a review", lambda: autostart.finish(sessions)), ("read the product questions of a bug", decisions.collect), ("bring back what was decided", decisions.bring),
+                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill)):
+            try:
+                do()
+            except (Exception, SystemExit) as x:
+                fault("could not %s: %s" % (what, type(x).__name__))
+        return True
+
+
+last_fault = {}
+
+
+def fault(text):
+    """One line in serve.log, without anyone's words, and the same one at most once an hour."""
+    if time.time() - last_fault.get(text, 0) > 3600:
+        last_fault[text] = time.time()
+        sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
+        sys.stderr.flush()
 
 
 # ---- start and stop ----
@@ -341,17 +425,26 @@ def own_pid(port):
     return pid if re.search(r"(serve\.py run|http\.server) %d\b" % port, cmd) else None
 
 
+def kept(port):
+    """Whether launchd keeps this one: the usual server, never a preview or a test with a home of its own."""
+    return launchd.here() and port == PORT and "FOUNDRY_HOME" not in os.environ
+
+
 def end(port):
+    """Stop our own server. Whether there was one."""
+    was = own_pid(port)
+    if kept(port):
+        was = launchd.stop(LABEL) or was
     pid = own_pid(port)
     if pid:
         os.kill(pid, signal.SIGTERM)
-        for _ in range(50):
-            if health(port) is None:
-                break
-            time.sleep(0.1)
+    for _ in range(50 if was else 0):
+        if health(port) is None:
+            break
+        time.sleep(0.1)
     if os.path.exists(pid_file(port)):
         os.remove(pid_file(port))
-    return pid
+    return was
 
 
 def one_at_a_time(command):
@@ -380,15 +473,22 @@ def cmd_start(port):
             board.sync()  # entries written by an older version may miss what these pages show
         except (SystemExit, Exception) as e:  # the pages can still show what is there
             sys.stderr.write("serve.py: the board was not refreshed: %s\n" % e)
-    p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", str(port)], cwd=backlog.home(), env=clean_env(),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    with open(pid_file(port), "w") as f:
-        f.write(str(p.pid))
+    os.makedirs(backlog.home(), exist_ok=True)
+    logs, p = os.path.join(backlog.home(), "serve.log"), None
+    refused = launchd.start(LABEL, [launchd.python(), os.path.abspath(__file__), "run", str(port)], backlog.home(), logs, clean_env()) if kept(port) else "not here"
+    if refused:
+        if kept(port):
+            sys.stderr.write("serve.py: it will not come back at login: %s\n" % refused)
+        with open(logs, "a") as log:
+            p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", str(port)], cwd=backlog.home(), env=clean_env(),
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        with open(pid_file(port), "w") as f:
+            f.write(str(p.pid))
     for _ in range(50):
         if (health(port) or {}).get("version") == VERSION:
             print(url)
             return
-        if p.poll() is not None:
+        if p and p.poll() is not None:
             break
         time.sleep(0.1)
     end(port)

@@ -20,11 +20,24 @@
  <nav class="pages" id="pages" aria-label="Foundry pages"></nav>
 </header>
 <p id="off" role="alert" hidden></p>
+<p id="hold" role="status" hidden>Paused: nothing starts by itself. What you approved is still built. <button type="button" id="goon">Go on</button></p>
 <div class="tools">
+ <button type="button" class="new" id="new" aria-expanded="false" aria-controls="add">Add a request</button>
  <input id="q" type="search" placeholder="Search the backlog" aria-label="Search the backlog">
  <div id="src"></div>
  <div id="rp"></div>
+ <button type="button" class="plain" id="pause" title="Hold everything that would start by itself">Pause</button>
 </div>
+<form id="add" hidden>
+ <label for="want">What do you want?</label>
+ <textarea id="want" maxlength="4000" rows="3" placeholder="In your own words: what should change, or what is wrong"></textarea>
+ <div class="fs">
+  <div><b>Repo</b><div id="arp"></div></div>
+  <div><b>Type</b><div id="aty"></div></div>
+  <div><b>When</b><div id="awh"></div></div>
+ </div>
+ <div class="end"><p id="ahint" role="status"></p><button type="button" class="plain" id="ano">Cancel</button><button type="submit" class="go" id="ayes"></button></div>
+</form>
 <div class="list" id="list"></div>
 <div class="bar" id="bar" hidden>
  <b id="bn"></b><span id="bt" role="status"></span>

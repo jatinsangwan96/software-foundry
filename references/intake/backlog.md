@@ -13,7 +13,7 @@ The queue every request passes through. The file is `~/.claude/foundry/backlog.m
 
 - One request per line: the repo in parentheses (`any`, or none at all, when the plan should decide which repos it needs), the markers, the request in plain words, its ref in braces.
 - `[ ]` is open, `[~]` is taken with no job yet, `[x]` has a job, named after the arrow, or was closed with a reason.
-- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. `[auto]` says the request may start with nobody at the keyboard. `scripts/autostart.py` starts only these, once each, and only when the user turned it on (chat.md § Starting by itself).
+- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. A request without another marker waits until someone starts it. Two say that it starts by itself, once, as soon as there is room (`scripts/autostart.py`): `[now]` is the user's own word, and runs as an ordinary session; `[auto]` came from a chat, needs the user's leave (chat.md § Starting by itself) and runs locked. Both keep to the same limits, and a pause holds both. Never write `[now]` for anyone but the user.
 - The user may add or edit lines by hand, with no ref. Headings and notes between the lines are theirs.
 
 ## Changing it
@@ -22,7 +22,7 @@ Foundry changes the file only through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/bac
 
 | Operation | Command |
 |---|---|
-| **add** a request | `backlog.py add <repo\|any> - [--type hotfix\|review] [--auto] [--ref <ref>]`, with the words on standard input through a quoted heredoc (`<<'REQUEST'`), so the shell never reads them |
+| **add** a request | `backlog.py add <repo\|any> - [--type hotfix\|review] [--now \| --auto] [--ref <ref>]`, with the words on standard input through a quoted heredoc (`<<'REQUEST'`), so the shell never reads them |
 | **list** the open ones with their refs, and the taken ones with no job linked | `backlog.py list [<repo>] [--auto] [--json]` |
 | **take** one, so no other session starts it | `backlog.py take [--ref <ref> \| --repo <repo>]`: that request, or the first open one of the repo, or the first of all. Prints it as JSON; exit code 3 means no such ref, or none open |
 | **link** it to its job | `backlog.py link <ref> <id>` |

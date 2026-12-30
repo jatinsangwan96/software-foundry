@@ -6,14 +6,14 @@ import {code, nameOf, place as where, doing, wholeJobs, answerable} from "/js/jo
    GROUPS still shows, under "Other". */
 const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "listen"]]];
 const OPTIONS = {
-  new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "add it to the backlog instead of starting"]],
+  new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "keep it in the backlog instead of starting now"]],
   next: [["ref", "one exact request, by the code in its {ref:…}"], ["repo", "the next request for that repo"]],
   board: [["stop", "stop serving these pages"]],
   listen: [["setup", "make the bot and connect it, step by step"], ["start", "listen in the background, from login on"], ["stop", "stop listening"], ["status", "whether it is connected, and what waits"], ["auto on", "let requests from the chat start by themselves"], ["auto off", "stop that"], ["answers on", "answer questions in the chat without asking you first; answers off stops it"], ["decisions names", "who decides on the product: questions of a review or a bug are asked in its thread, tagging one of them; decisions off stops it"], ["watch #channel", "tagging you there asks for the review of a pull request; watch off #channel stops it"], ["posting on", "post finished reviews without asking"], ["posting off", "ask before posting one"], ["hello", "write how the bot introduces itself in a new channel"]],
   init: [["--refresh", "check an existing setup again and keep your choices"]],
 };
 const OPEN = {board: "/board", metrics: "/metrics"};
-const WAY = [["Request", "You ask in chat, or start one from the backlog."], ["Plan", "Research if needed, then a written plan. A mockup too when screens change."], ["You approve the plan", "Approve it, change it or drop it.", 1], ["Build", "In its own copy of the repo, on its own branch."], ["Check", "Runs the repo's checks and each promised result."], ["Review", "Security, code, design and more, side by side. Up to two rounds of fixes."], ["Pull request", "Opened, with a review request if the repo wants one."], ["A teammate reviews", "Foundry never approves its own work."], ["You approve the merge", "Only after that review and green checks.", 1], ["You approve the deploy", "Only where a deploy is set up.", 1]];
+const WAY = [["Request", "You add one on the backlog page or in a chat, to start now or later."], ["Plan", "Research if needed, then a written plan. A mockup too when screens change."], ["You approve the plan", "Approve it, change it or drop it.", 1], ["Build", "In its own copy of the repo, on its own branch."], ["Check", "Runs the repo's checks and each promised result."], ["Review", "Security, code, design and more, side by side. Up to two rounds of fixes."], ["Pull request", "Opened, with a review request if the repo wants one."], ["A teammate reviews", "Foundry never approves its own work."], ["You approve the merge", "Only after that review and green checks.", 1], ["You approve the deploy", "Only where a deploy is set up.", 1]];
 const NEVER = ["Build before you approve the plan.", "Post a review on someone's pull request without your yes, unless you turned that on.", "Merge, release or deploy.", "Change your own checkout. Every job works in its own copy.", "Keep a lesson from a job as a rule."];
 const WHERE = [["~/.claude/foundry/backlog.md", "Every request, open and done."], ["~/.claude/foundry/jobs/", "One folder per job: its plan, checks, reviews and decisions."], ["~/.claude/foundry/repos/<repo>/plans/", "The plans you approved."], ["<repo>/.claude/foundry/config.json", "That repo's settings, kept out of git."]];
 
@@ -47,16 +47,27 @@ function live([board, backlog, sessions, repos]) {
   const all = [...(repos || []), ...[...new Set(open.map(d => d.repo))].filter(n => n && !known.has(n) && /^[\w.-]+$/.test(n)).sort().map(name => ({name, ready: false}))].sort((a, b) => b.ready - a.ready);
   $("#repos").innerHTML = all.map(r => `<div class="ln"><b>${esc(r.name)}</b><small>${r.ready ? `${plural(jobs.filter(j => j.parts.some(p => p.repo === r.name)).length, "open job")}, ${count(open, r.name)} in backlog` : `<span class="warn">Not set up</span>, ${count(open, r.name)} in backlog`}</small></div>`).join("") + (all.every(r => r.ready) && all.length ? "" : `<div class="ln"><p>${all.length ? "To start jobs in one that is not set up, run /foundry:init in it." : "None yet. Run /foundry:init in a repo."}</p></div>`);
 }
+let token = "";
+function notes(list) {
+  $("#notes").hidden = !list.length;
+  $("#noterows").innerHTML = list.map(n => `<div class="note"><div><p>${esc(n.text).replace(/\n/g, "<br>")}</p><small>${esc(new Date(n.at * 1000).toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}))}</small></div><button type="button" class="copy" data-read="${esc(n.ref)}">Got it</button></div>`).join("");
+}
+$("#noterows").onclick = async e => {
+  const b = e.target.closest("[data-read]"); if (!b) return;
+  b.disabled = true;
+  const r = await fetch("/api/note", {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify({ref: b.dataset.read})}).catch(() => null);
+  if (r?.ok) { b.closest(".note").remove(); $("#notes").hidden = !$("#noterows").children.length; } else b.disabled = false;
+};
 let last = "";
 async function tick() {
   if (document.hidden) return;
   const get = u => getJSON(u).catch(() => null);
-  const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos"].map(get));
+  const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos", "/api/notes"].map(get));
   $("#off").hidden = !!all[1];
   if (!all[1]) return; /* offline: keep showing what was last known */
-  delete all[1].token;
+  token = all[1].token; delete all[1].token; if (all[4]) delete all[4].token;
   if (!plugin) load();
-  const k = JSON.stringify(all); if (k !== last) { last = k; live(all); }
+  const k = JSON.stringify(all); if (k !== last) { last = k; live(all); notes(all[4]?.notes || []); }
 }
 /* for a browser that refuses clipboard access */
 function oldCopy(text) {

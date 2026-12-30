@@ -18,7 +18,7 @@ Read these first. They are the contract for this run:
 - ${CLAUDE_PLUGIN_ROOT}/references/parts.md, once the spec says the work needs several repos, or when there is no repo here
 
 ## 1. Parse
-- `--later`: add the request to the backlog (**add** in ${CLAUDE_PLUGIN_ROOT}/references/intake/backlog.md, with `--type hotfix` when `--hotfix` is given), show the line with its ref, and stop. Outside any repo, its repo is `any`.
+- `--later`: add the request to the backlog (**add** in ${CLAUDE_PLUGIN_ROOT}/references/intake/backlog.md, with `--type hotfix` when `--hotfix` is given), show the line with its ref, and stop. Outside any repo, its repo is `any`. It waits there until the user starts it. When they want it started in the background instead of here, add it with `--now`.
 - **Kind:** decide what the request is by how it ends, and say which you took. When it could be two, ask with AskUserQuestion, one question, naming only the kinds that fit. Never fall back to feature because nothing else was clear.
 
   | Kind | What it is | Ends with |
