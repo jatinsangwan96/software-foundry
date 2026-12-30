@@ -90,9 +90,14 @@ def held(job, root, entry):
     return entry if job is root else None
 
 
+def failed(entry, live):
+    """Whether a start came to nothing. One that took too long to answer may still come up."""
+    return bool(entry.get("error")) and not (entry.get("session") == "" and running(entry, live))
+
+
 def at_work(entry, root, jobs, live):
     """Whether a started request uses one of the places: a session of it works, and waits for nobody."""
-    if entry.get("error"):
+    if failed(entry, live):
         return False
     for job in family(root, jobs) if root else [None]:
         s = held(job, root, entry) if job else entry
@@ -153,9 +158,9 @@ def now(sessions):
 def news(sessions, address):
     """[(ref, key, who, text)] not told yet: who is "thread", where it was asked, or "owner".
     address is {ref: anything} for the requests that came through this chat."""
-    if not settings():
-        return []
     told, out = repos.read(home("told.json")), []
+    if not address and not any(s.get("auto") for s in sessions.get().values()):
+        return []
     mine, jobs, by_ref, live, busy = look(sessions)
     with backlog.Backlog() as b:
         lines = {i["ref"]: i for i in b.items()}
@@ -169,7 +174,7 @@ def news(sessions, address):
         if not job:
             if line and line["after"].startswith(" → closed: "):
                 say(ref, "closed", "thread", "Closed without work: " + line["after"][len(" → closed: "):])
-            elif entry and live is not None and (entry.get("error") or not running(entry, live)):
+            elif entry and live is not None and (failed(entry, live) or not entry.get("error") and not running(entry, live)):
                 why = entry.get("error") or "Its session ended before it made a job."
                 key = "failed:%d" % entry["at"]
                 say(ref, key, "thread", "This could not start by itself. It stays in the backlog until someone starts it.")
@@ -207,6 +212,9 @@ def news(sessions, address):
             elif sid and live is not None and not running(s, live) and not j.get("waiting_on") and quiet(j) \
                     and not (j is job and any(k.startswith("you:%s:" % j["id"]) for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
                 say(ref, "ended:" + sid, "owner", "%s stopped before it was finished\n%s" % (what, how))
+    for f in glob.glob(home("held", "*.md")):
+        ref = os.path.basename(f)[:-3]
+        say(ref, "held:%d" % os.path.getmtime(f), "owner", "Someone from outside your workspace wrote in the thread of a request. The job was not given their words.\nRead: " + f)
     allowed, wait = settings(), queued(sessions.get())
     if allowed and wait and today(mine) >= allowed["a_day"]:
         say("limit", time.strftime("%Y-%m-%d"), "owner", "%d started by themselves in the last 24 hours, which is the limit. Waiting: %d. They start when there is room again, or start them yourself on the backlog page." % (today(mine), len(wait)))
@@ -233,9 +241,16 @@ def quiet(job):
 
 
 def told(ref, key):
+    """Note that something is said, before it is: what cannot be noted is not said, or it would be said for ever."""
     with change("told") as data:
         data.setdefault(ref, []).append(key)
         del data[ref][:-100]
+
+
+def untold(ref, key):
+    with change("told") as data:
+        if key in data.get(ref, []):
+            data[ref].remove(key)
 
 
 # ---- commands ----

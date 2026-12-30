@@ -13,6 +13,7 @@
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
+  held/<ref>.md                  words from outside the workspace, kept from a request that starts by itself; for the user to read
   locked/<ref>/                  the folder of a locked session, with the settings that lock it, written by scripts/locked.py
   inbox/new/                     messages a listener has written down and not finished with
   slack-channels.json            the channels the bot has introduced itself in

@@ -40,6 +40,8 @@ class Sessions:
         with open(os.path.join(os.path.dirname(self.path), "sessions.lock"), "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             data = self.get()
+            if not data and os.path.exists(self.path) and open(self.path, encoding="utf-8").read().strip() not in ("", "{}"):
+                raise RuntimeError("cannot read " + self.path)  # never replaced: it says what was tried
             yield data
             old = time.time() - 30 * 24 * 3600  # one started by itself stays: its line must never start by itself again
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), prefix=".tmp-", suffix=".json")
@@ -109,8 +111,16 @@ def start(refs, sessions, auto=False):
             return "It already has a job."
         if item["state"] == "taken":
             return "A session has already taken it."
-        if not sessions.claim(ref, auto):
-            return "It is already starting."
+        try:
+            if not sessions.claim(ref, auto):
+                return "It is already starting."
+            with backlog.Backlog() as b:
+                line = b.find(ref)
+                if line and line["auto"]:  # one try, whoever makes it
+                    backlog.spend(b, line)
+                    b.save()
+        except (OSError, RuntimeError) as e:
+            return "It could not be started: %s" % e
         error, session = None, None
         try:
             error, session = launch(ref, item, known, auto)

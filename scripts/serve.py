@@ -122,7 +122,7 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
-        row["auto"] = auto and i["auto"] and row["status"] == "open"
+        row["auto"] = auto and i["auto"] and not s and row["status"] == "open"
         out.append(row)
     return out
 

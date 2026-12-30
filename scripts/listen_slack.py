@@ -56,7 +56,8 @@ LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for 
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
 TALK = 50                   # how much of a thread is read: how it began, and what was said last
-CLOSED = {"channel_not_found", "not_in_channel", "is_archived", "missing_scope", "access_denied", "user_not_found", "user_disabled"}   # it will never work there
+CLOSED = {"channel_not_found", "not_in_channel", "is_archived", "missing_scope", "access_denied", "user_not_found", "user_disabled", "restricted_action", "restricted_action_read_only_channel",
+          "restricted_action_thread_only_channel", "restricted_action_non_threadable_channel"}   # it will never work there
 MEET = 60                   # seconds between looks for channels it was added to
 LOOK = 20                   # seconds between looks at what may start and what there is to tell
 PASS_ON = ("PATH", "HOME", "LANG", "FOUNDRY_HOME", "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
@@ -336,22 +337,25 @@ class Bot:
         return True
 
     def look(self, sessions):
-        """Start what may start, then tell what is new."""
-        if not autostart.settings():
-            return
+        """Tell what is new. Also while nothing more may start: what is running goes on."""
         address = intake.addresses()
         for ref, key, who, text in autostart.news(sessions, address):
             boss = owner()
             if who == "owner" and not boss:
                 continue  # told once there is one; status says that it is missing
+            autostart.told(ref, key)
             try:
                 self.tell({"user": boss} if who == "owner" else address[ref], text if who == "owner" else intake.fit(text, ref))
             except Exception as x:  # said the next time; the others, and what may start, do not wait for it
                 log.warning("a report could not be posted: %s", type(x).__name__)
-                continue
-            autostart.told(ref, key)
-        if autostart.tick(sessions):
-            log.info("started one request")
+                autostart.untold(ref, key)
+
+    def each(self, what, do, with_):
+        """One thing of a round. What goes wrong in it never keeps the others from happening."""
+        try:
+            return do(with_)
+        except (Exception, SystemExit) as x:
+            log.error("could not %s: %s", what, type(x).__name__)
 
     def starter(self):
         sessions, met = starts.Sessions(), 0
@@ -360,10 +364,12 @@ class Bot:
                 if hello() and time.time() - met > MEET:
                     met = time.time()
                     for c in rooms(self.web.users_conversations):
-                        self.greet(c)
-                self.look(sessions)
-            except (Exception, SystemExit) as x:
-                log.error("could not start or report: %s", type(x).__name__)
+                        self.each("introduce itself", self.greet, c)
+            except Exception as x:
+                log.error("could not see its channels: %s", type(x).__name__)
+            self.each("report", self.look, sessions)
+            if self.each("start a request", autostart.tick, sessions):
+                log.info("started one request")
             time.sleep(LOOK)
 
     # -- a new channel --

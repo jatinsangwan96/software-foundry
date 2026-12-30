@@ -20,15 +20,15 @@ At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gi
 - **Never run a project's code:** no install, build, test, server or script of a repo. A review job always has `run_code=false`. A bug is explained by reading; say in the report what was not tried.
 - **No branch, commit or push**, and no worktree but the detached one of a review job.
 - **No web pages and no browser.** Web search works. A mockup is written, not opened: say so in `design.md`.
-- **Write files with the Write tool**, only in the job folder. The request's pictures are read where they are.
+- **Write files with the Write tool**, only in the job folder, never a name that starts with a dot or `CLAUDE`. The request's pictures are read where they are.
 - **Skills** of `config.skills` that ask questions, run code or need a browser are skipped.
 
 ## Commands
 
 Most commands run in a sandbox: they read the repos and the job folders, and reach no network. These few are carried out for you outside it. Write each by itself, with full paths and no pipe, redirect or variable (joining them with `&&` is fine; `board.py new --text` takes its quoted heredoc):
 
-- `board.py new`, `set` (this job only) and `find`; `backlog.py take --ref`, `link`, `release`, `close` (this request only) and `list`; `repos.py list`; `parts.py check`
-- `gh pr view | diff | checks | list`, `gh issue view | list`, `gh repo view`, `gh auth status`, `gh api repos/…` to read; use `--jq` instead of a pipe. The account a repo's config names is used by itself.
+- `board.py new`, `set` (this job only; `repo`, `repo_path` and `remote` once, when it has none) and `find`; `backlog.py take --ref`, `link`, `release`, `close` (this request only) and `list`; `repos.py list`; `parts.py check`
+- `gh pr view | diff | checks | list`, `gh issue view | list`, `gh repo view`, `gh auth status`, `gh api repos/…` to read; use `--jq` instead of a pipe. A `--jq` program cannot read `env`. The account a repo's config names is used by itself.
 - `git -C <repo_path> fetch origin <names>`; `git -C <repo_path> worktree add --detach <worktree> <commit>` and `worktree remove --force <worktree>` for this review job
 - `mkdir -p` in the job folder
 

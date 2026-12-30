@@ -216,11 +216,27 @@ def later(message, path):
         f.write("\n## Said later\n\n%s\n%s\n" % (about(message), quote(message["text"])))
 
 
+def apart(message, ref):
+    """Whether words must be kept from a request: it may start, or started, by itself, and they come from outside."""
+    import backlog
+    if message.get("own") is True:
+        return False
+    with backlog.Backlog() as b:
+        line = b.find(ref) or {}
+    return bool(line.get("auto") or repos.read(os.path.join(board.home(), "sessions.json")).get(ref, {}).get("auto"))
+
+
 def again(message, refs):
     """The answer to another tag in a thread that has requests; None when all of them are over."""
     now = [(r, *where(r)) for r in refs]
     lines = "\n".join("• " + said for _, state, said, _ in now if state != "over")
     waiting, going = [r for r, state, _, _ in now if state == "open"], [d for _, state, _, d in now if state == "going"]
+    held = [r for r in waiting + [r for r, state, _, _ in now if state == "going"] if apart(message, r)]
+    if held:
+        for r in held:
+            os.makedirs(os.path.join(board.home(), "held"), mode=0o700, exist_ok=True)
+            later(message, os.path.join(board.home(), "held", r + ".md"))
+        return "I kept your message for the person who runs this to see.\n" + lines
     if waiting:
         for r in waiting:
             later(message, os.path.join(home(), r + ".md"))
