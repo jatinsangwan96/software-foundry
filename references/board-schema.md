@@ -13,6 +13,7 @@
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
+  rounds.json                    reviews whose next round is to start, written by scripts/reviews.py
   held/<ref>.md                  words from outside the workspace, kept from a request that starts by itself; for the user to read
   locked/<ref>/                  the folder of a locked session, with the settings that lock it, written by scripts/locked.py
   inbox/new/                     messages a listener has written down and not finished with
@@ -20,8 +21,9 @@
   listen-slack.json, .log        the Slack listener's state and log; slack-venv/ holds Slack's library
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   parts.lock                     held by scripts/parts.py while it creates or starts parts
-  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once; "auto" (what may start by itself) and
-                                 "slack" (whom to tell) are written by scripts/autostart.py and listen_slack.py
+  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once; "auto" (what may start by itself),
+                                 "reviews" (post without asking) and
+                                 "slack" (whom to tell) are written by scripts/autostart.py, reviews.py and listen_slack.py
   told.json                      what was already said in the chat about each request, written by scripts/autostart.py
   local/                         the running local set, its logs and links, written only by scripts/local.py; never served
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
@@ -34,7 +36,7 @@
     pr.md                        review job: the reviewed PR's description, commits and partner PRs
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
-              review-post.json   review job: the review as posted
+              review-post.json   review job: the review as posted, written by scripts/reviews.py
     decision.md  retro.md  said-later.md   (what people added in the chat once work had started)
 ```
 

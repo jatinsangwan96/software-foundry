@@ -10,9 +10,13 @@ A request that started by itself (`intake/chat.md` § Starting by itself) runs i
 | `bug` | the report: what is wrong, the cause, the fix, before anything is built | `plan` |
 | `upkeep` | the plan | `plan` |
 | `design`, `question` | the finished document, mockup or answer | `plan` |
-| `review` | the finished review with its verdict and comments, not posted | `post-review` |
+| `review` | the finished review with its verdict and comments, which the session itself never posts | `post-review` |
 
-At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: `/foundry:status <code>`, run by the user, takes it from there.
+At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: `/foundry:status <code>`, run by the user, takes it from there. A review differs when `reviews.py posting` says **on**: set `waiting_on=null` and `wait="Being posted"` instead, and it is posted once you have ended.
+
+## A later round of a review
+
+`/foundry:status <code>` in a locked session is a new round of a review that was posted: the author pushed, and someone asked for another look. Do only that job. Follow review-jobs.md § posted for a new head, with two changes: move the worktree by removing it and adding it again at the new head (`worktree remove --force`, then `worktree add --detach`), and read `said-later.md` without asking about it. It ends at `post-review` like the first round.
 
 ## What is different
 
@@ -27,7 +31,7 @@ At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gi
 
 Most commands run in a sandbox: they read the repos and the job folders, and reach no network. These few are carried out for you outside it. Write each by itself, with full paths and no pipe, redirect or variable (joining them with `&&` is fine; `board.py new --text` takes its quoted heredoc):
 
-- `board.py new`, `set` (this job only; `repo`, `repo_path` and `remote` once, when it has none) and `find`; `backlog.py take --ref`, `link`, `release`, `close` (this request only) and `list`; `repos.py list`; `parts.py check`
+- `board.py new`, `set` (this job only; `repo`, `repo_path` and `remote` once, when it has none) and `find`; `backlog.py take --ref`, `link`, `release`, `close` (this request only) and `list`; `repos.py list`; `parts.py check`; `reviews.py posting`
 - `gh pr view | diff | checks | list`, `gh issue view | list`, `gh repo view`, `gh auth status`, `gh api repos/…` to read; use `--jq` instead of a pipe. A `--jq` program cannot read `env`. The account a repo's config names is used by itself.
 - `git -C <repo_path> fetch origin <names>`; `git -C <repo_path> worktree add --detach <worktree> <commit>` and `worktree remove --force <worktree>` for this review job
 - `mkdir -p` in the job folder

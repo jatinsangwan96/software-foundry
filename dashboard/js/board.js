@@ -25,6 +25,7 @@ function card(j) {
     <div class="no2"><span class="bx">${esc(code(j))}</span><span class="kd">${KIND[kindOf(j)][1]}${j.type === "hotfix" ? ", urgent" : ""}</span><span class="ag" title="Since the last change">${age(j)}</span></div>
     <div class="pl">${y ? `<div class="call">${y > 1 ? `Your call, ${y} times` : "Your call"}</div>` : ""}<h3><button type="button" class="t" data-job="${esc(j.id)}">${esc(nameOf(j))}</button></h3>
     ${y ? j.calls.map(ask).join("") : say ? `<p class="m">${esc(say)}</p>` : ""}
+    ${seen(j) ? `<p class="m">Watch it</p><code class="att">${esc(seen(j))}</code>` : ""}
     <div class="lns">${j.parts.map(p => line(p, j)).join("")}</div></div></article>`;
 }
 const rank = j => j.calls.length ? 0 : j.other ? 1 : 2;
@@ -74,10 +75,12 @@ function norm(b) {
 }
 
 /* sessions the backlog page started: the command that opens each, while it can still be opened */
-let ses = {};
+let ses = {}, watch = {};
 const attach = j => ses[j.id] && !over(j) ? "claude attach " + ses[j.id] : "";
-const sessions = () => getJSON("/api/sessions").catch(() => ({}))
-  .then(s => { if (JSON.stringify(s) !== JSON.stringify(ses)) { ses = s; render(); } });
+/* a session that started by itself is locked: it can be watched while it works, and answers nothing */
+const seen = j => watch[j.id] && j.waiting_on !== "you" && !over(j) ? "claude attach " + watch[j.id] : "";
+const sessions = () => Promise.all(["/api/sessions", "/api/watch"].map(u => getJSON(u).catch(() => ({}))))
+  .then(([s, w]) => { if (JSON.stringify([s, w]) !== JSON.stringify([ses, watch])) { ses = s; watch = w; render(); } });
 
 /* board: one fixed column width, scrolls sideways in its own container */
 const bd = $("#board"), yard = $("#yard");
@@ -137,7 +140,7 @@ function reader() {
   part = p.id;
   $("#rtitle").textContent = nameOf(j);
   $("#rcode").textContent = `${code(j)}, ${KIND[kindOf(j)][1].toLowerCase()}`;
-  $("#rses").textContent = attach(p) || (p.waiting_on === "you" && !over(p) ? "/foundry:status " + code(p) : "");
+  $("#rses").textContent = attach(p) || seen(p) || (p.waiting_on === "you" && !over(p) ? "/foundry:status " + code(p) : "");
   const heads = steps(p).map(s => s.n), url = rec.id === p.id && /^https:\/\//.test(rec.pr?.url || "") ? rec.pr.url : "";
   $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(place(x))}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
   $("#rgrid").style.setProperty("--n", heads.length);

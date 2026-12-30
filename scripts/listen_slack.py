@@ -367,6 +367,7 @@ class Bot:
                         self.each("introduce itself", self.greet, c)
             except Exception as x:
                 log.error("could not see its channels: %s", type(x).__name__)
+            self.each("post a review", autostart.finish, sessions)
             self.each("report", self.look, sessions)
             if self.each("start a request", autostart.tick, sessions):
                 log.info("started one request")

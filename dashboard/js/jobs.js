@@ -63,7 +63,7 @@ export function doing(p) {
     case "review": return "Being reviewed" + t;
     case "approve": return "Last check before " + (review ? "you see it" : "the pull request");
     case "escalated": return "Stuck, needs your decision";
-    case "post-review": return "Review ready for you";
+    case "post-review": return p.waiting_on === "you" ? "Review ready for you" : "Posting the review";
     case "posted": return "Waiting for the author" + pr(p);
     case "pr": return p.draft ? `Draft pull request ${p.pr}, not sent for review` : p.waiting_on === "you" ? "Pull request is ready for you" : "Waiting for a teammate" + pr(p);
     case "merge": return "Ready to merge" + pr(p);

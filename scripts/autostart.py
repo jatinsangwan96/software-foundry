@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True
 import backlog  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
+import reviews  # noqa: E402
 import starts  # noqa: E402
 from sessions import running  # noqa: E402
 
@@ -101,7 +102,9 @@ def at_work(entry, root, jobs, live):
         return False
     for job in family(root, jobs) if root else [None]:
         s = held(job, root, entry) if job else entry
-        if s and running(s, live) and not (job and (job.get("waiting_on") or job.get("status") in OVER)) \
+        # A review that waits for its author is at work again while its next round starts.
+        waits = job and job.get("waiting_on") and not (job is root and job.get("status") == "posted" and s is entry)
+        if s and running(s, live) and not (job and (waits or job.get("status") in OVER)) \
                 and not starts.waiting((live or {}).get(s.get("session")) or {}):
             return True
     return False
@@ -125,7 +128,7 @@ def queued(tried):
 
 
 def today(mine):
-    return sum(1 for s in mine.values() if s["at"] > time.time() - DAY and s.get("session") is not None)
+    return sum(sum(t > time.time() - DAY for t in (s.get("times") or []) + ([s["at"]] if s.get("session") is not None else [])) for s in mine.values())
 
 
 def tick(sessions):
@@ -133,12 +136,18 @@ def tick(sessions):
     allowed = settings()
     if not allowed:
         return None
-    wait = queued(sessions.get())
-    if not wait:
+    wait, rounds = queued(sessions.get()), reviews.rounds_due()
+    if not wait and not rounds:
         return None
-    mine, _, _, live, busy = look(sessions)
+    mine, _, by_ref, live, busy = look(sessions)
     if live is None or len(busy) >= allowed["at_once"] or today(mine) >= allowed["a_day"]:
         return None
+    if rounds and not (wait and wait[0]["type"] == "hotfix"):  # someone waits for it, and it is short
+        ref = next(iter(rounds))
+        reviews.begun(ref)  # one try, as for any other
+        if (by_ref.get(ref) or {}).get("status") == "posted":
+            starts.again(ref, board.code(by_ref[ref]), sessions)
+        return ref
     ref = wait[0]["ref"]
     starts.start([ref], sessions, auto=True)
     return ref
@@ -151,6 +160,39 @@ def now(sessions):
         return None
     mine, _, _, live, busy = look(sessions)
     return {"working": None if live is None else len(busy), "today": today(mine), "a_day": allowed["a_day"], "queued": len(queued(sessions.get()))}
+
+
+def finish(sessions):
+    """Post the reviews that locked sessions finished, when they are posted without asking."""
+    if not reviews.posting():
+        return
+    mine = {r: s for r, s in sessions.get().items() if s.get("auto")}
+    for d, job in board.every_job(home()):
+        if not to_post(job, mine):
+            continue
+        live = sessions.live(ask=True)
+        if live is None or running(mine[job["source"]], live):  # it may still be writing
+            continue
+        try:
+            reviews.post(d)
+        except reviews.Moved:
+            reviews.say(d, "status=posted", "waiting_on=other", "wait=New commits came in while it was reviewed")
+            reviews.due(job["source"])
+        except reviews.Held as x:
+            reviews.say(d, "waiting_on=you", "wait=%s%s" % (NOT_POSTED, x))
+
+
+NOT_POSTED = "Not posted: "
+
+
+def to_post(job, mine):
+    return job.get("type") == "review" and job.get("status") == "post-review" and job.get("source") in mine and not str(job.get("wait") or "").startswith(NOT_POSTED)
+
+
+def watching(sessions):
+    """{job id: session} of the locked sessions at work now, which can be watched but not answered."""
+    mine, _, by_ref, live, _ = look(sessions)
+    return {by_ref[r]["id"]: s["session"] for r, s in mine.items() if r in by_ref and s.get("session") and s["session"] in (live or {}) and running(s, live)}
 
 
 # ---- what to tell ----
@@ -193,7 +235,12 @@ def news(sessions, address):
             if j.get("type") == "review":
                 posted = [r for r in j.get("rounds") or [] if isinstance(r, dict) and r.get("id")]
                 if posted:
-                    say(ref, "review:%s" % posted[-1]["id"], "thread", "Review posted: " + (pr.get("url") or what))
+                    key, n = "review:%s" % posted[-1]["id"], posted[-1].get("n") or 1
+                    say(ref, key, "thread", verdict(j, n) + (pr.get("url") or what))
+                    if entry:
+                        say(ref, key + ":owner", "owner", "%s: the review is posted\n%s%s" % (what, for_you(j), pr.get("url") or ""))
+                if j is job and (j.get("round") or 1) > 1:
+                    say(ref, "round:%s" % j["round"], "thread", "Round %s has started: %s" % (j["round"], what))
             elif pr.get("url") and not pr.get("draft"):
                 say(ref, "pr:" + pr["url"], "thread", "Pull request opened: %s\n%s" % (what, pr["url"]))
             if not entry or status in OVER:
@@ -205,7 +252,9 @@ def news(sessions, address):
                 there_to_ask, how = False, "/foundry:status " + board.code(j)
             else:
                 there_to_ask, how = there, "claude attach " + sid if there else "/foundry:status " + board.code(j)
-            if j.get("waiting_on") == "you":
+            if j is job and failed(entry, live) and entry.get("error"):
+                say(ref, "failed:%d" % entry["at"], "owner", "The next round of %s could not start by itself: %s\n%s" % (what, entry["error"], how))
+            if j.get("waiting_on") == "you" and not (reviews.posting() and to_post(j, mine)):
                 say(ref, "you:%s:%s:%s" % (j["id"], status, j.get("round")), "owner", "%s waits for you: %s\n%s%s" % (what, j.get("wait") or status, report(j), how))
             elif there_to_ask and starts.waiting(live[sid]):
                 say(ref, "asks:%s:%s:%s" % (sid, status, j.get("round")), "owner", "%s asks you something\n%s" % (what, how))
@@ -221,9 +270,27 @@ def news(sessions, address):
     return out
 
 
+def folder(job):
+    return next((d for d, j in board.every_job(home()) if j["id"] == job["id"]), "")
+
+
+def verdict(job, n):
+    r = repos.read(os.path.join(folder(job), "round-%s" % n, "review-post.json"))
+    k = len(r.get("comments") or [])
+    return {"APPROVE": "Approved: ", "REQUEST_CHANGES": "Changes asked for: "}.get(r.get("event"), "Review posted%s: " % (", with %d line comment%s" % (k, "" if k == 1 else "s") if k else ""))
+
+
+def for_you(job):
+    """What the review says to the owner alone, such as a finding that is not the author's to read."""
+    try:
+        return reviews.draft(folder(job))[1][:2500] + "\n"
+    except reviews.Held:
+        return ""
+
+
 def report(job):
     """What there is to read, for the owner: the summary, and where the files are."""
-    d = next((d for d, j in board.every_job(home()) if j["id"] == job["id"]), "")
+    d = folder(job)
     names = [n for n in ("decision.md" if job.get("type") == "review" else "spec.md", "design.md", "mockup.html") if os.path.isfile(os.path.join(d, n))]
     try:
         with open(os.path.join(d, "spec.md"), encoding="utf-8") as f:
