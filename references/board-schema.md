@@ -12,6 +12,9 @@
   repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
   sessions.json                  {backlog ref: the Claude session started for it}, written by scripts/serve.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
+  inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
+  inbox/new/                     messages a listener has written down and not finished with
+  listen-slack.json, .log        the Slack listener's state and log; slack-venv/ holds Slack's library
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   parts.lock                     held by scripts/parts.py while it creates or starts parts
   settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once
@@ -27,7 +30,7 @@
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted
-    decision.md  retro.md
+    decision.md  retro.md  said-later.md   (what people added in the chat once work had started)
 ```
 
 `<repo>` is the origin remote's repository name, without the owner or `.git`. `<id>` is three digits, one more than the highest id in `board.json`. `<slug>` is kebab-case and at most five words.

@@ -4,11 +4,12 @@ import {code, nameOf, place as where, doing, wholeJobs} from "/js/jobs.js";
 /* The commands and agents come from the plugin's own files (/api/plugin). Only what those files do not
    say is written here: how commands are grouped, and what each option means. A command missing from
    GROUPS still shows, under "Other". */
-const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init"]]];
+const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "listen"]]];
 const OPTIONS = {
   new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "add it to the backlog instead of starting"]],
   next: [["ref", "one exact request, by the code in its {ref:…}"], ["repo", "the next request for that repo"]],
   board: [["stop", "stop serving these pages"]],
+  listen: [["setup", "make the bot and connect it, step by step"], ["start", "listen in the background, from login on"], ["stop", "stop listening"], ["status", "whether it is connected, and what waits"]],
   init: [["--refresh", "check an existing setup again and keep your choices"]],
 };
 const OPEN = {board: "/board", metrics: "/metrics"};

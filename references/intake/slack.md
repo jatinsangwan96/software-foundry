@@ -1,0 +1,19 @@
+# Listener: Slack
+
+`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/listen_slack.py` (write the expanded path: loop.md) connects one Slack bot to the backlog, as `chat.md` says. It holds a single outgoing connection (Slack's Socket Mode), so nothing on this machine can be reached from outside. The bot belongs to the workspace it is made in; foundry only brings the template, `slack-manifest.json`.
+
+**It hears:** its tag in a channel it was invited to and in group messages, direct messages, and the "Send to the backlog" shortcut on any message, also in chats it is not in. Never another bot, nor itself. A tag sent while the machine slept is found when it connects again, in channels and in threads younger than three days.
+
+**It can:** read the channels it is in, react, reply, fetch pictures. It has no scope to change or delete anything of anyone else's.
+
+**Tokens** live in the macOS Keychain, typed by the user in their own terminal. Never ask for one in a chat, print one, or put one in a file or on a command line. If a user pastes one, do not use it: tell them to revoke it in the app's settings and make a new one.
+
+| Command | Does |
+|---|---|
+| `manifest <name>` | prints the app's manifest |
+| `setup` | installs Slack's library in `~/.claude/foundry/slack-venv`, at a pinned version |
+| `tokens` | asks for the two tokens, in the user's own terminal |
+| `start`, `stop` | keeps it running from login on (launchd), or stops it |
+| `status` | whether it is connected, what waits, which repo hears which channels |
+
+After an update of foundry, run `start` again: it runs the version it was started from. It runs with the terminal's `CLAUDE_CONFIG_DIR` and proxy settings, but with no key or token from the environment: Claude must be signed in, and the Slack tokens in the Keychain. The log is `~/.claude/foundry/listen-slack.log`; it holds no words and no tokens.

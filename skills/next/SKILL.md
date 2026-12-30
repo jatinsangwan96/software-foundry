@@ -17,6 +17,7 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/backlog.md. Every step below uses i
 4. Start it by its `type`, and pass `source=<ref>` when creating the job:
    - `feature` or `hotfix`: exactly as `/foundry:new` would (read ${CLAUDE_PLUGIN_ROOT}/skills/new/SKILL.md and follow it), with `text` as the request. A `[hotfix]` line is an urgent bug, so don't ask for its kind or type. On any other line, take the kind from the words (new § 1) and ask only when two fit.
    - `review`: exactly as `/foundry:review` would (read ${CLAUDE_PLUGIN_ROOT}/skills/review/SKILL.md and follow it), with the pull request `text` names.
+   When `~/.claude/foundry/inbox/<ref>.md` exists, the request came from a chat (${CLAUDE_PLUGIN_ROOT}/references/intake/chat.md): `request.md` is the line's `text`, then that whole file as it is, warning included. Its pictures are named in it by path; copy them into the job folder and read them.
 5. As soon as the job exists, before driving it: `backlog.py link <ref> <id>`. If no job is created, say why, and:
    - it can never start (the pull request is merged, closed or already has a review job): `backlog.py close <ref> "<why>"`, so it does not block the lines below it;
    - it could start later (the repo has no config yet, the user said not now, an error): `backlog.py release <ref>`.
