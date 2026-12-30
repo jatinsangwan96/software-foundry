@@ -91,7 +91,7 @@ A build runs installs, tests, servers and browsers, so only a few jobs are built
 - **Size**, 1 to 10, is in the spec's header with its reason. The user sees it at the plan stop and can change it there. Sizes 1 to 5 take one place, 6 to 10 two. A job from before sizes takes one.
 - Each part of a job with parts is counted by itself.
 - `places.py take J` is the only way in: before every round, and whenever a session picks up a job that is being built (drive.md). It also keeps two sessions from driving one job. A job keeps its places through its rounds, until it leaves the approver, goes to the user (`escalated`), or its session closes; while its session waits for an answer they count as free. After human review it asks again.
-- A job that finds no room waits as `queued`, in order, urgent ones first. It starts in a background session of its own, in its repo, as soon as there is room: `places.py next`, which the page server and a listener also do by themselves. The plan was approved, so nothing more is asked.
+- A job that finds no room waits as `queued`, in order, urgent ones first. It starts in a background session of its own, in its repo, as soon as there is room: `places.py next`, which the page server also does by itself. The plan was approved, so nothing more is asked.
 - Nothing new starts to build while the machine is overloaded. What is being built goes on.
 
 ## Parsing outputs

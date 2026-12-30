@@ -1,0 +1,215 @@
+"""What starts by itself, and how."""
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+from base import ROOT, Case
+import autostart
+import backlog
+import places
+import repos
+import serve
+import starts
+
+
+class Now(Case):
+    def setUp(self):
+        super().setUp()
+        self.repo = os.path.join(self.home, "my-app")
+        os.makedirs(self.repo)
+        for target, value in ((places, "too_busy"), ):
+            p = mock.patch.object(target, value, lambda: False)
+            p.start()
+            self.addCleanup(p.stop)
+        for target, name, value in ((repos, "ready", lambda p: True), (repos, "paths", lambda: {"my-app": self.repo}), (starts, "launch_session", self.launch)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.sessions = starts.Sessions()
+        self.sessions.live = lambda ask=False: self.live
+
+    def add(self, ref, start, repo="my-app", kind="feature"):
+        backlog.add(repo, "do " + ref, kind, start, ref)
+
+    def set(self, **auto):
+        with open(os.path.join(self.home, "settings.json"), "w") as f:
+            json.dump({"auto": auto}, f)
+
+    def test_the_users_word_starts_an_ordinary_session(self):
+        self.add("abc1", "now")
+        self.assertEqual(autostart.tick(self.sessions), "abc1")
+        prompt, cwd, options = self.launched[0]
+        self.assertEqual((prompt, cwd), ("/foundry:next abc1", self.repo))
+        self.assertNotIn("--settings", options)
+        self.assertIn("references/answers.md", options[1])
+        self.assertIsNone(autostart.tick(self.sessions))
+
+    def test_a_line_written_by_hand(self):
+        with open(os.path.join(self.home, "backlog.md"), "w") as f:
+            f.write("- [ ] (my-app) [now] fix the login\n")
+        ref = autostart.tick(self.sessions)
+        with backlog.Backlog() as b:
+            i = b.find(ref)
+            self.assertEqual((i["text"], i["now"], i["state"]), ("fix the login", False, "open"))
+        self.assertEqual(self.launched[0][0], "/foundry:next " + ref)
+
+    def test_later_never_starts(self):
+        self.add("abc1", "")
+        self.assertIsNone(autostart.tick(self.sessions))
+
+    def test_a_chats_word_needs_leave_and_is_locked(self):
+        self.add("abc1", "auto")
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.set(on=True)
+        self.assertEqual(autostart.tick(self.sessions), "abc1")
+        self.assertIn("--settings", self.launched[0][2])
+
+    def test_a_line_with_both_marks_is_locked(self):
+        with open(os.path.join(self.home, "backlog.md"), "w") as f:
+            f.write("- [ ] (my-app) [now] [auto] x {ref:abc1}\n")
+        self.set(on=True)
+        autostart.tick(self.sessions)
+        self.assertIn("--settings", self.launched[0][2])
+        with open(os.path.join(self.home, "backlog.md")) as f:
+            self.assertNotIn("[now]", f.read())
+
+    def test_pause_holds_both(self):
+        self.set(on=True, paused=True)
+        self.add("abc1", "now")
+        self.add("abc2", "auto")
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertEqual(autostart.no_room(self.sessions)[0], "Paused")
+        autostart.pause(False)
+        self.assertEqual(autostart.tick(self.sessions), "abc1")
+        self.assertTrue(autostart.settings())
+
+    def test_the_limits_count_both(self):
+        self.set(on=True, at_once=1)
+        self.add("abc1", "now")
+        self.add("abc2", "auto")
+        self.add("abc3", "now")
+        self.assertEqual(autostart.tick(self.sessions), "abc1")
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertIn("1 at work", autostart.no_room(self.sessions)[0])
+        self.live["abcdef00"]["state"] = "done"
+        self.assertEqual(autostart.tick(self.sessions), "abc2")
+        self.live["abcdef01"]["state"] = "done"
+        self.set(on=True, a_day=2)
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertIn("24 hours", autostart.no_room(self.sessions)[0])
+
+    def test_a_start_that_failed_is_not_repeated(self):
+        self.fail = "no claude"
+        self.add("abc1", "now")
+        autostart.tick(self.sessions)
+        self.fail = None
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertEqual([(r["status"], r["error"], r["auto"]) for r in serve.view(self.sessions)], [("failed", "no claude", False)])
+
+    def test_the_page_says_what_it_waits_for(self):
+        self.set(paused=True)
+        self.add("abc1", "now")
+        self.add("abc2", "")
+        self.assertEqual([(r["auto"], r.get("held")) for r in serve.view(self.sessions)], [(True, "Paused"), (False, None)])
+
+    def test_the_owner_hears_of_the_limit_whoever_used_it_up(self):
+        self.set(on=True, a_day=1)
+        self.add("abc1", "now")
+        autostart.tick(self.sessions)
+        self.add("abc2", "auto")
+        said = autostart.news(self.sessions, {"abc2": {}})
+        self.assertEqual([(r, w) for r, _, w, _ in said], [("limit", "owner")])
+        self.assertEqual(autostart.now(self.sessions)["today"], 1)
+
+    def test_nobody_is_told_in_a_chat_about_the_users_own(self):
+        self.add("abc1", "now")
+        self.set(on=True, a_day=1)
+        autostart.tick(self.sessions)
+        self.add("abc2", "now")
+        self.assertEqual(autostart.news(self.sessions, {}), [])
+
+
+class Notes(Case):
+    def test_until_read(self):
+        autostart.note("n1", "Look at this")
+        self.assertEqual([n["text"] for n in autostart.notes()], ["Look at this"])
+        self.assertEqual([t for _, _, who, t in autostart.news(starts.Sessions(), {})], ["Look at this"])
+        with open(os.path.join(self.home, "notes.json")) as f:
+            self.assertEqual(json.load(f), {"n1": "Look at this"})  # as versions before this one read it
+        self.assertTrue(autostart.note_read("n1"))
+        self.assertFalse(autostart.note_read("n2"))
+        self.assertEqual((autostart.notes(), autostart.news(starts.Sessions(), {})), ([], []))
+
+    def test_old_ones_are_told_in_the_chat_and_not_shown(self):
+        with open(os.path.join(self.home, "notes.json"), "w") as f:
+            json.dump({"n1": "from before"}, f)
+        self.assertEqual(autostart.notes(), [])
+        self.assertEqual(len(autostart.news(starts.Sessions(), {})), 1)
+
+
+class Rounds(Case):
+    def test_one_bad_step_keeps_nothing_from_happening(self):
+        done, sessions = [], starts.Sessions()
+        def bad(*a): raise RuntimeError("someone's words")
+        with mock.patch.object(autostart, "finish", bad), mock.patch.object(serve.decisions, "collect", lambda: sys.exit("x")), mock.patch.object(serve.decisions, "bring", lambda: done.append("bring")), \
+                mock.patch.object(autostart, "tick", lambda s: done.append("tick")), mock.patch.object(places, "fill", lambda: done.append("fill")), mock.patch.object(serve, "fault") as fault:
+            self.assertTrue(serve.round_(sessions))
+        self.assertEqual(done, ["bring", "tick", "fill"])
+        self.assertEqual([c.args[0] for c in fault.call_args_list], ["could not post a review: RuntimeError", "could not read the product questions of a bug: SystemExit"])
+
+    def test_a_round_that_fails_whole_is_not_the_last(self):
+        seen = []
+        class Stop(BaseException): pass
+        class Soon:
+            def wait(self, _):
+                if len(seen) == 2: raise Stop
+            def clear(self): pass
+        def bad(_):
+            seen.append(1)
+            raise OSError("too many open files")
+        class Full:
+            def write(self, _): raise OSError("disk full")
+        with mock.patch.object(serve, "round_", bad), mock.patch.object(serve.sys, "stderr", Full()), self.assertRaises(Stop):
+            serve.rounds(Soon())
+        self.assertEqual(len(seen), 2)
+
+    def test_a_newer_version_is_said_once(self):
+        cache = os.path.join(self.home, "cache")
+        for v in ("0.9.0", "1.2.0", "1.10.0", "notes"):
+            os.makedirs(os.path.join(cache, v, "scripts"))
+            open(os.path.join(cache, v, "scripts", "serve.py"), "w").close()
+        with mock.patch.object(serve, "HERE", os.path.join(cache, "1.2.0", "scripts")), mock.patch.object(serve, "VERSION", "1.2.0"):
+            serve.newer()
+            self.assertEqual([n["ref"] for n in autostart.notes()], ["version-1.10.0"])
+            autostart.note_read("version-1.10.0")
+            serve.newer()
+        self.assertEqual(autostart.notes(), [])
+
+    def test_never_two_at_once(self):
+        import fcntl
+        with open(os.path.join(self.home, "round.lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertFalse(serve.round_(starts.Sessions()))
+
+    def test_start_and_stop_of_one_with_its_own_home(self):
+        """The whole server as a process: it writes its own pid, does its rounds, and launchd is left alone."""
+        import socket
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "serve.py"), *a], capture_output=True, text=True, timeout=30)
+        p = run("start", port)
+        self.assertEqual(p.stdout.strip(), "http://127.0.0.1:%s/" % port, p.stderr)
+        self.assertEqual(run("start", port).returncode, 0)
+        self.assertEqual(run("stop", port).stdout.strip(), "stopped")
+        self.assertEqual(run("stop", port).stdout.strip(), "it was not running")
+        with mock.patch.object(serve.launchd, "here", lambda: True):
+            self.assertFalse(serve.kept(serve.PORT))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,7 @@ main h2{font:400 24px/1.1 var(--stc)}main header p{color:var(--dim)}
 #calls{background:var(--you);color:var(--you-ink);border-color:var(--you-ink)}
 .call{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 0;border-top:1.5px solid #14110040}#calls h2{margin-bottom:10px}
 .call>b{font:400 22px/1 var(--stc)}.call p{font-weight:700;font-size:18px;line-height:1.2}.call small{font-size:16px;font-weight:500}
+.note{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}.note:first-child{border-top:0}.note p{max-width:90ch;font-size:17px;overflow-wrap:anywhere}.note small{color:var(--dim);font-size:15px}
 .copy{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border:1.5px solid currentColor;border-radius:2px;font:700 14px var(--mono);overflow-wrap:anywhere}.copy:hover{background:var(--ink);color:var(--placard)}#calls .copy:hover{background:var(--you-ink);color:var(--you)}
 /* the three pages: containers, the way the board draws jobs */
 .doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}

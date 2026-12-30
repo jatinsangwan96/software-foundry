@@ -1,6 +1,6 @@
 # Carrying out an answer from the page
 
-The user answers a waiting job in its pop-up on the board. `scripts/answers.py` keeps the answer and starts a session with `/foundry:status <code>` to carry it out. This page is for that session, and for one that starts to build by itself (`places.py`). Such a session is not locked: it works as one of the user's own. But nobody is watching it.
+The user answers a waiting job in its pop-up on the board. `scripts/answers.py` keeps the answer and starts a session with `/foundry:status <code>` to carry it out. This page is for that session, for one that starts to build by itself (`places.py`), and for one that begins a request from the backlog page or one marked `[now]` (`starts.py`). Such a session is not locked: it works as one of the user's own. But nobody is watching it.
 
 ## Ask nothing
 
@@ -9,6 +9,13 @@ The user answers a waiting job in its pop-up on the board. `scripts/answers.py` 
 - Skills of `config.skills` that ask questions are left out; say so in the job's next file.
 - **Lessons before the pull request** (drive.md § pr, 1): dispatch the retro, apply no lesson, and go on. Append each one it proposes, with its route and the job's code, to `~/.claude/foundry/repos/<repo>/pending-lessons.md`; `/foundry:status` offers them to the user.
 - **Before the pull request opens** nothing is asked anyway: the plan's approval covers building, checking, pushing the job's own branch and opening its pull request. It never covers a merge, a deploy or closing anything.
+
+- **Steps 5 and 6 of `/foundry:status`** (notes and lessons) are for the user: skip them, and never mark a note as read.
+
+## A new request (`/foundry:next <ref>`)
+
+There is no answer to take. Take the kind that fits best and say in `spec.md` which you took and why when two fit; what only the user can settle goes under `Unknowns:` and into the brief. Drive the job to its first stop, write the stop, and end. When no job can be made, `backlog.py release <ref>` or `close <ref> "<why>"` as `/foundry:next` says, and end with the reason: the backlog page shows that it did not start.
+For a review, `run_code` that would be asked about is `false`; say so in `spec.md`.
 
 ## First: take the answer
 

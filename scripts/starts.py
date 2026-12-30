@@ -30,7 +30,7 @@ STARTING = "It is already starting."
 
 class Sessions:
     """~/.claude/foundry/sessions.json, {ref: {session, at, error, auto, times}}, read and written under one lock,
-    because the page server and a listener both use it. auto says nobody pressed start; times is when it
+    because the page server and a listener both use it. auto says it came from a chat and is locked, now that it started by itself on the user's word; times is when it
     started by itself before, for a review that has more than one round."""
 
     def __init__(self):
@@ -56,7 +56,7 @@ class Sessions:
     def get(self):
         return {r: s for r, s in repos.read(self.path).items() if isinstance(s, dict) and isinstance(s.get("at"), (int, float))}
 
-    def claim(self, ref, auto=False):
+    def claim(self, ref, auto=False, now=False):
         """Mark a ref as being started. False when it is already, or its session is still running."""
         live = self.live()
         with self.change() as data:
@@ -64,7 +64,7 @@ class Sessions:
             stuck = s and s.get("auto") and waiting((live or {}).get(s.get("session")) or {})  # locked, so nobody can answer it: it is done
             if s and not s.get("error") and running(s, live) and not stuck:
                 return False
-            data[ref] = {"session": None, "at": time.time(), "error": None, "auto": auto, "times": self.before(s)}
+            data[ref] = {"session": None, "at": time.time(), "error": None, "auto": auto, "times": self.before(s), **({"now": True} if now else {})}
             return True
 
     @staticmethod
@@ -72,9 +72,9 @@ class Sessions:
         old = [t for t in (s or {}).get("times") or [] if t > time.time() - 24 * 3600]
         return old + ([s["at"]] if s and s.get("auto") and s.get("session") is not None else [])
 
-    def put(self, ref, session=None, error=None, auto=False, round_=None):
+    def put(self, ref, session=None, error=None, auto=False, round_=None, now=False):
         with self.change() as data:
-            data[ref] = {"session": session, "at": time.time(), "error": error, "auto": auto, "times": (data.get(ref) or {}).get("times") or [], "round": round_}
+            data[ref] = {"session": session, "at": time.time(), "error": error, "auto": auto, "times": (data.get(ref) or {}).get("times") or [], "round": round_, **({"now": True} if now else {})}
 
     def live(self, ask=False):
         """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
@@ -105,7 +105,7 @@ def jobs():
     return found
 
 
-def start(refs, sessions, auto=False):
+def start(refs, sessions, auto=False, now=False):
     with backlog.Backlog() as b:
         items = {}
         for i in b.items():
@@ -122,11 +122,12 @@ def start(refs, sessions, auto=False):
         if item["state"] == "taken":
             return "A session has already taken it."
         try:
-            if not sessions.claim(ref, auto):
+            if not sessions.claim(ref, auto, now):
                 return STARTING
             with backlog.Backlog() as b:
                 line = b.find(ref)
-                if line and line["auto"]:  # one try, whoever makes it
+                if line and (line["auto"] or line["now"]):  # one try, whoever makes it
+                    backlog.mark(b, line, " ", ref=True)  # a ref worked out from the words would change with the marker
                     backlog.spend(b, line)
                     b.save()
         except (OSError, RuntimeError) as e:
@@ -136,7 +137,7 @@ def start(refs, sessions, auto=False):
             error, session = launch(ref, item, known, auto)
         except Exception as e:  # a ref must never stay claimed
             error = "It could not be started: %s" % e
-        sessions.put(ref, session, error, auto)
+        sessions.put(ref, session, error, auto, now=now)
         return error
 
     with ThreadPoolExecutor(5) as pool:
@@ -163,7 +164,7 @@ def launch(ref, item, known, auto=False):
             return "It names no repo. Give the pull request's full address.", None
         item = dict(item, repo=m.group(1))
     if not item["repo"] and not auto:  # the plan decides where it belongs
-        return launch_session("/foundry:next " + ref, backlog.home())
+        return launch_session("/foundry:next " + ref, backlog.home(), claude_sessions.ASKS_NOTHING)
     path = known.get(item["repo"])
     if item["repo"] and not path:
         return "Foundry does not know this repo. Run /foundry:init in it.", None
@@ -172,4 +173,4 @@ def launch(ref, item, known, auto=False):
     if auto:  # nobody watches it, so it is locked, and runs beside the repos instead of in one
         own, options = locked.prepare(ref)
         return launch_session("/foundry:next " + ref, own, options, {"CLAUDE_CODE_TMPDIR": locked.temp(ref)})
-    return launch_session("/foundry:next " + ref, path)
+    return launch_session("/foundry:next " + ref, path, claude_sessions.ASKS_NOTHING)

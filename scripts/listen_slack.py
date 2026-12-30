@@ -27,7 +27,8 @@ It holds one outgoing connection, so nothing on this machine can be reached from
 message that tags the bot, a direct message to it, the "Send to the backlog" shortcut, and in the channels
 of watch a person who tags the owner, and the replies in a thread that began by tagging the bot. Of any other message nothing is kept. Each one it takes is
 written to disk before Slack is told it arrived. On connecting it looks back for tags it missed.
-When requests may start by themselves (autostart.py), it starts them and reports in their threads.
+What requests become is reported in their threads. Starting them, and posting what is finished, is the page server's work
+(serve.py), which start makes sure of.
 Its log, ~/.claude/foundry/listen-slack.log, never holds a token or anyone's words.
 """
 import datetime
@@ -53,9 +54,9 @@ import autostart  # noqa: E402
 import board  # noqa: E402
 import decisions  # noqa: E402
 import intake  # noqa: E402
-import places  # noqa: E402
 import repos  # noqa: E402
 import reviews  # noqa: E402
+import serve  # noqa: E402
 import sessions  # noqa: E402
 import starts  # noqa: E402
 
@@ -699,15 +700,9 @@ class Bot:
                         self.each("introduce itself", self.greet, c)
             except Exception as x:
                 log.error("could not see its channels: %s", type(x).__name__)
-            self.each("post a review", autostart.finish, sessions)
             self.each("find a product question", self.find_asked, None)
-            self.each("read the product questions of a bug", decisions.collect, None)
             self.each("ask a product question", self.ask_decisions, None)
-            self.each("bring back what was decided", decisions.bring, None)
             self.each("report", self.look, sessions)
-            if self.each("start a request", autostart.tick, sessions):
-                log.info("started one request")
-            self.each("start a waiting build", lambda _: places.fill(), None)
             time.sleep(LOOK)
 
     # -- a new channel --
@@ -1008,11 +1003,14 @@ def cmd_stop(quiet=False):
 
 def cmd_start():
     if sys.platform != "darwin":
-        sys.exit("listen_slack.py: start uses launchd. Here, keep `%s run` alive with your own service manager" % os.path.abspath(__file__))
+        sys.exit("listen_slack.py: start uses launchd. Here, keep `%s run` alive with your own service manager, and `%s run 48484`, which starts and posts what is asked for" % (os.path.abspath(__file__), os.path.join(HERE, "serve.py")))
     if not installed():
         sys.exit("listen_slack.py: run setup first")
     if not (token("bot", True) and token("app", True)):  # what this terminal has in its environment does not reach it
         sys.exit("listen_slack.py: no tokens; run tokens in your own terminal first")
+    p = subprocess.run([sys.executable, os.path.join(HERE, "serve.py"), "start"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if p.returncode:  # without it, nothing that is asked for would start
+        sys.exit("listen_slack.py: foundry's page server is needed and did not start: " + p.stderr.strip())
     cmd_stop(quiet=True)
     os.makedirs(os.path.dirname(agent()), exist_ok=True)
     logs, began = path("listen-slack.log"), time.time()
@@ -1063,6 +1061,8 @@ def cmd_status():
     if warning:
         print(warning)
     print("being worked on: %d; failed: %d" % (sum(n.endswith(".json") for n in names), sum(n.endswith(".failed") for n in names)))
+    if not serve.health(serve.PORT):
+        print("foundry's page server is not running, so nothing starts, is posted or built: run /foundry:board")
     print("starting by themselves: ", end="", flush=True)
     autostart.cmd_status()
     if autostart.settings() and not owner():

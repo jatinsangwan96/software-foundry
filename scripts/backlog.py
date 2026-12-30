@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read and change foundry's backlog.md safely (references/intake/backlog.md).
 
-  backlog.py add <repo> <text> [--type hotfix|review] [--auto] [--ref REF]
-                                 append a request; prints its ref and line. With a --ref already
+  backlog.py add <repo> <text> [--type hotfix|review] [--now | --auto] [--ref REF]
+                                 append a request, to start as soon as there is room (--now: the user's
+                                 own word; --auto: from a chat, in a locked session) or to wait; prints its ref and line. With a --ref already
                                  in the file, changes nothing and prints the line that has it
   backlog.py list [<repo>] [--auto] [--json]
                                  the open requests, each with its ref, and the taken ones that have
@@ -20,7 +21,7 @@
 A <text> of "-" is read from standard input: use it for words someone else wrote, so they never
 reach a shell command line.
 
-A line is `- [ ] (<repo>) [hotfix|review] [auto] <text> {ref:<ref>}`. "any" as the repo, or no
+A line is `- [ ] (<repo>) [hotfix|review] [now|auto] <text> {ref:<ref>}`. "any" as the repo, or no
 parentheses at all, means the plan decides which repos it needs; in JSON its repo is null. A line
 written by hand needs no ref: list shows one worked out from its text, and take writes it into the line.
 Every change happens under one lock and replaces the file whole. Lines that are not requests
@@ -38,7 +39,7 @@ import tempfile
 
 LINE = re.compile(r"^- \[([ xX~])\] (?:\(([^()\n]+)\) )?(.*?)(\r?\n?)$", re.S)
 ANY = "any"  # written for a request that names no repo: the plan decides where it belongs
-MARK = re.compile(r"^\[(hotfix|review|auto)\]\s*")
+MARK = re.compile(r"^\[(hotfix|review|auto|now)\]\s*")
 # The last {ref:...} of the line, with nothing after it but what this script appends.
 REF = re.compile(r"^(.*?)\s*\{ref:([a-z][a-z0-9-]{2,63})\}((?: → (?:\d{3,}(?: \(abandoned\))?|closed: [^{}\n]*))?)\s*$", re.S)
 REF_ARG = re.compile(r"^[a-z][a-z0-9-]{2,63}$")
@@ -115,7 +116,7 @@ def parse(n, line):
     if not rest.strip():
         return None
     repo = None if repo == ANY else repo
-    item = {"ref": None, "repo": repo, "type": "feature", "auto": False, "text": "", "state": STATES[state],
+    item = {"ref": None, "repo": repo, "type": "feature", "auto": False, "now": False, "text": "", "state": STATES[state],
             "n": n, "raw": rest, "after": ""}
     r = REF.match(rest)
     if r:
@@ -124,8 +125,8 @@ def parse(n, line):
         k = MARK.match(rest)
         if not k:
             break
-        if k.group(1) == "auto":
-            item["auto"] = True
+        if k.group(1) in ("auto", "now"):
+            item[k.group(1)] = True
         else:
             item["type"] = k.group(1)
         rest = rest[k.end():]
@@ -159,9 +160,11 @@ def mark(b, item, state, ref=False, suffix=""):
 
 
 def spend(b, item):
-    """Take the [auto] marker off a line: someone is trying it now, so it never starts by itself again."""
-    m = re.match(r"^(- \[.\] (?:\([^()\n]+\) )?(?:\[(?:hotfix|review)\]\s*)*)\[auto\]\s*", b.lines[item["n"]])
-    if item["auto"] and m:
+    """Take the [now] or [auto] marker off a line: someone is trying it now, so it never starts by itself again."""
+    while True:
+        m = re.match(r"^(- \[.\] (?:\([^()\n]+\) )?(?:\[(?:hotfix|review)\]\s*)*)\[(?:auto|now)\]\s*", b.lines[item["n"]])
+        if not m:
+            return
         b.lines[item["n"]] = m.group(1) + b.lines[item["n"]][m.end():]
 
 
@@ -182,8 +185,37 @@ def options(args, flags, valued):
     return pos, opt
 
 
+def words(text):
+    """A request's words on one line. They must not set its type, or start it."""
+    text = " ".join(text.split())
+    while MARK.match(text):
+        text = MARK.sub("", text, count=1)
+    return text.strip()
+
+
+def add(repo, text, kind="feature", start="", ref=None):
+    """Append a request: (its ref, its line, the state of the one that had this ref already or None). start is "now", "auto" or ""."""
+    text = words(text)
+    if not text:
+        die("the request is empty")
+    ref = ref or "b" + secrets.token_hex(4)
+    with Backlog() as b:
+        old = b.find(ref)
+        if old:
+            return ref, b.lines[old["n"]].strip(), old["state"]
+        marks = ("" if kind == "feature" else "[%s] " % kind) + ("[%s] " % start if start else "")
+        line = "- [ ] (%s) %s%s {ref:%s}\n" % (repo, marks, text, ref)
+        if b.lines and not b.lines[-1].endswith("\n"):
+            b.lines[-1] += "\n"
+        b.lines.append(line)
+        b.save()
+    return ref, line.strip(), None
+
+
 def cmd_add(args):
-    pos, opt = options(args, {"--auto"}, {"--type", "--ref"})
+    pos, opt = options(args, {"--auto", "--now"}, {"--type", "--ref"})
+    if len(opt.keys() & {"--auto", "--now"}) == 2:
+        die("--now is the user's own word and --auto a chat's: give one")
     if len(pos) != 2:
         die("add needs a repo and one text (quote it, or pass - to read it from standard input)")
     repo, text = pos
@@ -191,30 +223,14 @@ def cmd_add(args):
         die("not a repo name: " + repr(repo))
     if text == "-":
         text = sys.stdin.read()
-    text = " ".join(text.split())
-    # The words of a request must not set its type, or start it.
-    while MARK.match(text):
-        text = MARK.sub("", text, count=1)
-    if not text:
-        die("the request is empty")
     kind = opt.get("--type", "feature")
     if kind not in ("feature", "hotfix", "review"):
         die("--type is hotfix or review (leave it out for a feature)")
-    ref = opt.get("--ref") or "b" + secrets.token_hex(4)
-    if not REF_ARG.match(ref):
+    ref = opt.get("--ref")
+    if ref is not None and not REF_ARG.match(ref):
         die("a ref is lower-case letters, digits and dashes, starting with a letter: " + repr(ref))
-    with Backlog() as b:
-        old = b.find(ref)
-        if old:
-            print("%s already there (%s): %s" % (ref, old["state"], b.lines[old["n"]].strip()))
-            return
-        marks = ("" if kind == "feature" else "[%s] " % kind) + ("[auto] " if "--auto" in opt else "")
-        line = "- [ ] (%s) %s%s {ref:%s}\n" % (repo, marks, text, ref)
-        if b.lines and not b.lines[-1].endswith("\n"):
-            b.lines[-1] += "\n"
-        b.lines.append(line)
-        b.save()
-    print("%s added: %s" % (ref, line.strip()))
+    ref, line, old = add(repo, text, kind, "now" if "--now" in opt else "auto" if "--auto" in opt else "", ref)
+    print("%s already there (%s): %s" % (ref, old, line) if old else "%s added: %s" % (ref, line))
 
 
 def cmd_list(args):
@@ -231,7 +247,7 @@ def cmd_list(args):
         return
     for i in found:
         kind = "" if i["type"] == "feature" else "[%s] " % i["type"]
-        print("%s  (%s) %s%s%s" % (i["ref"], i["repo"] or ANY, kind, "[auto] " if i["auto"] else "", i["text"]))
+        print("%s  (%s) %s%s%s" % (i["ref"], i["repo"] or ANY, kind, "[now] " if i["now"] else "[auto] " if i["auto"] else "", i["text"]))
     print("%d open" % len(found))
     for i in taken:
         job = job_for(i["ref"])

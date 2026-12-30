@@ -37,5 +37,5 @@ Read ${CLAUDE_PLUGIN_ROOT}/references/intake/slack.md and ${CLAUDE_PLUGIN_ROOT}/
 `on`:
 1. Tell the user what it means, from chat.md § Starting by itself: any member of the workspace who tags the bot makes Claude work on this machine, on the user's Claude usage, up to the plan, a bug's report or a finished review. That session is locked: it cannot push, run a project's code, open web pages or read key files (`${CLAUDE_PLUGIN_ROOT}/references/locked.md`). Show the limits (1 at a time, 5 in 24 hours) and ask whether to turn it on, and with which limits.
 2. Ask who is told when a job waits, by their name in Slack, and run `listen_slack.py owner "<name>"`.
-3. Run `autostart.py on`, with `--at-once` and `--a-day` when they chose other limits. The listener notices by itself; `status` shows it.
+3. Run `autostart.py on`, with `--at-once` and `--a-day` when they chose other limits. Foundry's page server notices by itself; `status` shows it.
 4. If the bot's description in Slack says that a person starts the work, tell the user to change it.

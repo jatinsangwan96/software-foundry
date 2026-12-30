@@ -61,6 +61,31 @@ class Page(Case):
         code, said = self.send(print="old")
         self.assertEqual((code, said["changed"]), (409, True))
 
+    def add(self, path="/api/add", **given):
+        given = given if path != "/api/add" else dict({"text": "Search notes", "repo": None, "type": "feature", "now": False, "ref": "p0123456789ab"}, **given)
+        return self.send(path, **given)
+
+    def test_a_new_request(self):
+        import autostart, backlog
+        self.plan()  # for its token
+        self.assertEqual(self.add(now=True)[0], 200)
+        self.assertEqual(self.add(now=True)[0], 200)  # a double click
+        code, said = self.add(now=True, text="better words")  # changed after a reply that got lost
+        self.assertEqual((code, said["added"]), (409, True))
+        with backlog.Backlog() as b:
+            self.assertEqual([(i["ref"], i["text"], i["now"], i["repo"]) for i in b.items()], [("p0123456789ab", "Search notes", True, None)])
+        for bad in ({"text": " "}, {"text": "x" * 4001}, {"text": None}, {"now": "yes"}, {"type": "auto"}, {"repo": "nope"}, {"ref": "slack-1-2"}, {"type": "review"}, {"text": "[now]"}):
+            self.assertEqual(self.add(**dict({"ref": "p0123456789ac"}, **bad))[0], 400, bad)
+        self.assertEqual(self.add(type="review", text="https://github.com/o/r/pull/3", ref="p0123456789ad")[0], 200)
+        self.assertEqual(self.add(ref="p0123456789ae", text="Wait")[0], 200)
+        self.assertEqual(self.add(ref="p0123456789ae", text="Wait", now=True)[0], 409)
+        self.assertEqual((self.add("/api/pause", on=True)[0], autostart.paused()), (200, True))
+        self.assertEqual(self.add("/api/pause", on=1)[0], 400)
+        autostart.note("n1", "x")
+        self.assertEqual((self.add("/api/note", ref="n1")[0], self.add("/api/note", ref="n2")[0]), (200, 404))
+        for path in ("/api/add", "/api/pause", "/api/note"):
+            self.assertEqual(self.send(path, token="x")[0], 403)
+
     def test_a_preview_takes_none(self):
         self.plan()
         self.open(read_only=True)

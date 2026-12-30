@@ -23,16 +23,17 @@ installed at user scope as `foundry@jatinsangwan`.
 | `dashboard/` | The pages (index, board, backlog, metrics), served by `scripts/serve.py`. Plain HTML, CSS and JavaScript modules with no build step: `css/base.css` and `js/common.js` are shared, and each page adds one file of each. |
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
-| `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. Answers are taken behind the same checks. A job's mockup is shown without scripts, its other files never as HTML. |
+| `scripts/serve.py` | Serves the pages on localhost, starts jobs from the backlog page, and every 20 seconds makes the round that keeps foundry working with no chat: `round_()` is the only place it is made. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. Answers are taken behind the same checks. A job's mockup is shown without scripts, its other files never as HTML. |
 | `scripts/answers.py` | The user's answer to a waiting job, from its pop-up: what can be answered, whether it is still what the user saw, and the session that carries it out by `references/answers.md`. Only the button gives leave; text from the job is passed on marked as the job's. |
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
 | `scripts/places.py` | Who may build now: the building places, the sizes, the queue. The only way into `build`, for jobs and parts alike; it starts what waited. A locked session must never be able to put its job in that queue. |
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
 | `scripts/sessions.py` | Starts background Claude sessions, for `starts.py`, `places.py` and `parts.py`. |
 | `scripts/starts.py` | Starts backlog requests and keeps `sessions.json`, for the page server and the listener alike, so neither starts what the other is starting. |
-| `scripts/autostart.py` | Which requests start by themselves, the limits, and what there is to report. Off by default; only lines marked `[auto]`, once each; it never answers a stop. Knows no chat in particular. |
+| `scripts/launchd.py` | Keeps the page server running on macOS, from login on. |
+| `scripts/autostart.py` | Which requests start by themselves, the limits, the pause, and what there is to report. `[now]` is the user's word: an ordinary session. `[auto]` came from a chat: off by default, and always locked. Once each; it never answers a stop. Knows no chat in particular. |
 | `scripts/intake.py` | Turns a chat message into backlog lines: sorts it with a model call that has no tools, finds the repo from what is written. Knows no chat in particular. |
-| `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies, and calls `autostart.py` to start and report. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
+| `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies, and tells what `autostart.py` has to report. It starts nothing. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/reviews.py` | The one place a review is posted from: it checks the draft against the diff and the PR as it is now, and posts only what is written for the author. Also the next round of a review. |
 | `scripts/decisions.py` | Product questions a review or a bug raised: kept, asked in the thread they belong to, and brought back once decided. Knows no chat in particular. |
@@ -105,7 +106,8 @@ the merge is tagged (version-control § Flow, step 11):
    It should report the new version.
 2. Check the cached copy is the new one: `ls ~/.claude/plugins/cache/jatinsangwan/foundry/`
    lists the new version's folder.
-3. Restart every Claude Code session that uses foundry. A running session keeps the version it
+3. Change the running parts over: `python3 <that folder>/scripts/serve.py start`, and
+   `listen_slack.py start` when the Slack bot is used. Restart every Claude Code session that uses foundry. A running session keeps the version it
    started with.
 4. If the change touched an agent, skill or reference, run it once on a real or sample job and
    watch the changed step.

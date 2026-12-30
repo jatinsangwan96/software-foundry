@@ -14,7 +14,7 @@
 <job> is a job folder. A job or part holds its places from its first round until it leaves build, verify,
 review and approve, and only while its session is open and does not wait for the user. Reviews, plans and mockups need none. Waiting jobs
 start in order, the urgent ones first, and nobody overtakes: a large job would otherwise wait for ever.
-A waiting job starts when a session runs next, and by itself while the page server or a listener runs.
+A waiting job starts when a session runs next, and by itself while the page server runs.
 
 ~/.claude/foundry/settings.json may hold {"building": {"places": 4, "large": 6, "load": 3}}: how many places,
 from which size (1 to 10) a job takes two, and how busy this machine may be, in waiting processes for each
