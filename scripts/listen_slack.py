@@ -259,11 +259,25 @@ class Bot:
             self.places[channel] = None if c.get("is_im") or c.get("is_mpim") else "#" + c["name"]
         return self.places[channel]
 
+    def outside(self, channel):
+        """Whether another company reads along, asked of Slack each time, since it can change. None when it cannot say now,
+        "gone" when the bot is not in there any more."""
+        from slack_sdk.errors import SlackApiError
+        try:
+            c = self.web.conversations_info(channel=channel)["channel"]
+        except Exception as x:
+            return "gone" if isinstance(x, SlackApiError) and x.response["error"] in CLOSED else None
+        return not c.get("is_im") and bool(c.get("is_ext_shared") or c.get("is_pending_ext_shared"))
+
     def pictures(self, e, key):
         out = []
         for n, f in enumerate((e.get("files") or [])[:5]):
             url, kind = f.get("url_private_download") or "", f.get("mimetype")
             if kind not in PICTURES or not url.startswith("https://files.slack.com/") or (f.get("size") or 0) > MAX_PICTURE:
+                continue
+            to = path("inbox", key, "%s-%d%s" % (e["ts"], n + 1, PICTURES[kind]))
+            if os.path.exists(to):  # fetched for an earlier message of the thread
+                out.append(to)
                 continue
             try:
                 r = urllib.request.Request(url, headers={"Authorization": "Bearer " + self.web.token})
@@ -271,7 +285,6 @@ class Bot:
                     data = a.read(MAX_PICTURE + 1)
                 if len(data) > MAX_PICTURE or a.headers.get_content_type() != kind:
                     continue
-                to = path("inbox", key, "%s-%d%s" % (e["ts"], n + 1, PICTURES[kind]))
                 os.makedirs(os.path.dirname(to), mode=0o700, exist_ok=True)
                 with open(to, "wb") as w:
                     w.write(data)
@@ -283,7 +296,7 @@ class Bot:
     def message(self, e):
         root = e.get("thread_ts") or e["ts"]
         key = "slack-%s-%s" % (e["channel"].lower(), root.replace(".", "-"))
-        before = []
+        before, pictures = [], []
         if e.get("thread_ts"):
             try:
                 said, cursor = [], None
@@ -294,8 +307,12 @@ class Bot:
                     if not cursor:
                         break
                 said = said[:1] + said[1:][-TALK:]
-                before = [{"who": self.person(m["user"]) if m.get("user") else "a bot", "text": plain(m.get("text"), self.id)}
-                          for m in said if m["ts"] != e["ts"] and m.get("user") != self.id]
+                with_ = [m for m in said if m["ts"] != e["ts"] and m.get("files")]
+                for m in with_[:1] + with_[1:][::-1]:  # how it began, then the latest
+                    if len(pictures) < 10:
+                        pictures += self.pictures(dict(m, channel=e["channel"]), key)
+                before = [{"who": self.person(m["user"]) if m.get("user") else "a bot", "text": plain(m.get("text"), self.id), "bot": m.get("user") == self.id}
+                          for m in said if m["ts"] != e["ts"]]
             except Exception:
                 log.warning("the thread could not be read")
         try:
@@ -306,9 +323,9 @@ class Bot:
         asker, who = e.get("ask") or e["user"], self.person(e["user"])
         self.person(asker)
         to = {"user": e["ask"]} if e.get("ask") else {"channel": e["channel"], "thread_ts": None if e.get("channel_type") == "im" and not e.get("thread_ts") else root}
-        return {"runs": asker == owner(), "history": lambda: self.lately(e["channel"]), "pictures": self.pictures,
+        return {"runs": asker == owner(), "master": self.person(owner()) if owner() else "", "history": lambda: self.lately(e["channel"]), "pictures": self.pictures,
                 "link_of": lambda t: self.web.chat_getPermalink(channel=e["channel"], message_ts=t["ts"])["permalink"], "own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
-                "who": who, "link": link, "files": self.pictures(e, key)}
+                "who": who, "link": link, "files": pictures + self.pictures(e, key), "shared": not e.get("ask") and self.outside(e["channel"]) is not False}
 
     def lately(self, channel):
         """The threads written in in a channel in the last days (intake.py says in what form)."""
@@ -412,6 +429,7 @@ class Bot:
         from slack_sdk.errors import SlackApiError
         try:
             to = self.web.conversations_open(users=address["user"])["channel"]["id"] if address.get("user") else address["channel"]
+            text = re.sub(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)", r"\1 (\2)", text)
             text = re.sub(r"\*\*(\S(?:[^*\n]*\S)?)\*\*", r"*\1*", text)  # bold, as Slack writes it
             self.web.chat_postMessage(channel=to, thread_ts=address.get("thread_ts"), text=safe(text), unfurl_links=False, unfurl_media=False)
         except SlackApiError as x:
@@ -428,12 +446,23 @@ class Bot:
             boss = owner()
             if who == "owner" and not boss:
                 continue  # told once there is one; status says that it is missing
+            answer = key == "answer"
+            reads = self.outside(address[ref]["channel"]) if answer and address[ref].get("channel") else False
+            if reads is None:  # looked at again the next time
+                continue
+            if reads is True:
+                autostart.told(ref, "unanswered")
+                autostart.note(ref + "-answer", "I did not post the answer to a question, because another company reads that channel.\n" + text)
+                continue
             autostart.told(ref, key)
             try:
-                self.tell({"user": boss} if who == "owner" else address[ref], text if who == "owner" else intake.fit(text, ref))
+                there = self.tell({"user": boss} if who == "owner" else address[ref], text if who == "owner" or answer else intake.fit(text, ref))
             except Exception as x:  # said the next time; the others, and what may start, do not wait for it
                 log.warning("a report could not be posted: %s", type(x).__name__)
                 autostart.untold(ref, key)
+                continue
+            if answer:
+                self.each("close a question", lambda t: autostart.answered(ref, t), there)
 
     def each(self, what, do, with_):
         """One thing of a round. What goes wrong in it never keeps the others from happening."""

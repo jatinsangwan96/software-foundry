@@ -9,7 +9,8 @@ A request that started by itself (`intake/chat.md` § Starting by itself) runs i
 | `feature` | the plan, and the mockup when the screen changes | `plan` |
 | `bug` | the report: what is wrong, the cause, the fix, before anything is built | `plan` |
 | `upkeep` | the plan | `plan` |
-| `design`, `question` | the finished document, mockup or answer | `plan` |
+| `design` | the finished document or mockup | `plan` |
+| `question` | the finished answer; one asked in a chat may be posted there as it is, once you have ended | `plan` |
 | `review` | the finished review with its verdict and comments, which the session itself never posts | `post-review` |
 
 At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: `/foundry:status <code>`, run by the user, takes it from there. A review differs when `reviews.py posting` says **on**: set `waiting_on=null` and `wait="Being posted"` instead, and it is posted once you have ended.

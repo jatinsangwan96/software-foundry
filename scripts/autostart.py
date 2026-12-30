@@ -4,6 +4,8 @@
   autostart.py on [--at-once N] [--a-day N]   let them start by themselves: N at work at a time (1), and
                                               N in any 24 hours (5). Kept in settings.json
   autostart.py off                            start nothing more; what is running goes on
+  autostart.py answers [on|off]               whether the answer to a question asked in the chat is posted there
+                                              without asking. Off unless turned on
   autostart.py status                         whether it is on, and what works, waits and is queued
 
 It is off until someone turns it on. A chat's listener does the work, by calling tick() and news() while
@@ -17,6 +19,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -180,7 +183,12 @@ def now(sessions):
 def finish(sessions):
     """Post the reviews that locked sessions finished, when they are posted without asking."""
     mine = {r: s for r, s in sessions.get().items() if s.get("auto")}
+    told_ = repos.read(home("told.json"))
     for d, job in board.every_job(home()):
+        if board.kind(job) == "question" and job.get("status") == "plan" and "answer" in told_.get(job.get("source"), []) and not str(job.get("wait")).startswith("The answer could not"):
+            with contextlib.suppress(reviews.Held):  # posted, and could not be closed then
+                reviews.say(d, "status=done", "waiting_on=null", "wait=null")
+            continue
         if not to_post(job, mine):
             continue
         if not reviews.posting():  # turned off meanwhile
@@ -213,6 +221,56 @@ def watching(sessions):
     """{job id: session} of the locked sessions at work now, which can be watched but not answered."""
     mine, _, by_ref, live, _ = look(sessions)
     return {by_ref[r]["id"]: s["session"] for r, s in mine.items() if r in by_ref and s.get("session") and s["session"] in (live or {}) and running(s, live)}
+
+
+# ---- answers ----
+
+def answering():
+    a = repos.read(home("settings.json")).get("answers")
+    return isinstance(a, dict) and a.get("post") is True
+
+
+def for_chat(job, ref, entry, told):
+    """Whether the answer to a question goes to the chat by itself: only one asked since that was turned on, and never
+    one that was held back, which is the owner's from then on."""
+    a = repos.read(home("settings.json")).get("answers") or {}
+    return answering() and board.kind(job) == "question" and job.get("status") == "plan" and (entry.get("at") or 0) >= (a.get("since") or 0) \
+        and not {"answer", "unanswered"} & set(told)
+
+
+def answer(job, ref):
+    """(the answer to a question, or None; why it is not posted). It goes where others read it, so not with a key in
+    it, nor with anything about the owner that neither the thread nor a repo's name says."""
+    import intake
+    try:
+        with open(os.path.join(folder(job), "spec.md"), encoding="utf-8") as f:
+            m = re.search(r"^## Answer[^\n]*\n(.*?)(?=^## (?:Evidence|What follows|For you only)\b|\Z)", f.read(), re.M | re.S)
+    except OSError:
+        m = None
+    text = m.group(1).strip() if m else ""
+    if not text:
+        return None, "its session wrote no answer"
+    if reviews.SECRET.search(text):
+        return None, "it holds what looks like a key or a password"
+    try:
+        with open(home("inbox", ref + ".md"), encoding="utf-8") as f:
+            written = "\n".join(x[2:] for x in f if x.startswith("> "))  # what people wrote, not what was noted beside it
+    except OSError:
+        written = ""
+    if intake.private(text, written + "\n" + "\n".join([str(job.get("remote"))] + list(repos.paths()))):
+        return None, "it says something about you that nobody wrote there"
+    text = text if len(text) <= 3500 else text[:3500].rsplit("\n", 1)[0] + "\n(The rest is with the person who runs me.)"
+    if os.path.exists(os.path.join(folder(job), "said-later.md")):
+        text += "\n\nMore was written here while I worked on this, and I have not taken it in. Tag me again if it changes the question."
+    return text, ""
+
+
+def answered(ref, posted):
+    """Close the question whose answer was posted, and give the owner a copy; where it could not be, the owner has it."""
+    d, job = next(((d, j) for d, j in board.every_job(home()) if j.get("source") == ref), (None, None))
+    if d:
+        note(ref + "-answer", "%s %s: %s\n%s" % (board.code(job), board.name(job), "I answered this in the chat." if posted else "The answer could not be posted in the chat.", report(job)))
+        reviews.say(d, *(["status=done", "waiting_on=null", "wait=null"] if posted else ["wait=The answer could not be posted in the chat"]))
 
 
 # ---- what to tell ----
@@ -249,6 +307,8 @@ def news(sessions, address):
             what, status = "%s %s" % (board.code(j), board.name(j)), j.get("status")
             pr = j.get("pr") if isinstance(j.get("pr"), dict) else {}
             if j is job:
+                if board.kind(j) == "question" and "answer" in told.get(ref, []) and status == "done":  # the answer said it all
+                    continue
                 say(ref, "started", "thread", "Work has started: " + what)
                 if status in MERGED or status in OVER:
                     end = {"abandoned": "Stopped, with nothing merged: ", "done": "Finished: "}.get(status, "In production: " if status.startswith("live") else "Merged: ")
@@ -266,6 +326,14 @@ def news(sessions, address):
                 say(ref, "pr:" + pr["url"], "thread", "Pull request opened: %s\n%s" % (what, pr["url"]))
             if not entry or status in OVER:
                 continue
+            if j is job and ref in address and live is not None and for_chat(j, ref, entry, told.get(ref, [])):
+                if running(entry, live):  # it may still be writing
+                    continue
+                text, why = answer(j, ref)
+                if text:
+                    say(ref, "answer", "thread", text)
+                    continue
+                say(ref, "unanswered", "owner", "%s: I did not post the answer, because %s." % (what, why))
             s = held(j, job, entry)
             sid = (s or {}).get("session")
             there = bool(sid and live and sid in live and running(s, live))
@@ -372,6 +440,14 @@ def cmd_off():
     cmd_status()
 
 
+def cmd_answers(args):
+    if args:
+        with change("settings") as data:
+            was = data["answers"] if isinstance(data.get("answers"), dict) else {}
+            data["answers"] = {"post": args[0] == "on", "since": was.get("since") if was.get("post") and args[0] == "on" else time.time()}
+    print("on: answers are posted in the chat without asking" if answering() else "off: an answer goes to the owner alone")
+
+
 def cmd_status():
     allowed, sessions = settings(), starts.Sessions()
     mine, _, _, live, busy = look(sessions)
@@ -385,6 +461,8 @@ def cmd_status():
 def main(argv):
     if argv[1:2] == ["on"]:
         cmd_on(argv[2:])
+    elif argv[1:2] == ["answers"] and argv[2:] in ([], ["on"], ["off"]):
+        cmd_answers(argv[2:])
     elif argv[1:] in (["off"], ["status"]):
         {"off": cmd_off, "status": cmd_status}[argv[1]]()
     else:

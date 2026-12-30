@@ -123,7 +123,7 @@ def draft(job_dir):
 
 def shown(job, base, head):
     """{path: lines of the new side a comment can stand on} in the diff GitHub shows."""
-    tree = os.path.expanduser(job.get("worktree") or "")
+    tree = os.path.expanduser(job.get("worktree") or os.path.join(board.home(), "worktrees", "%s-%s" % (job["id"], job["slug"])))  # not every session notes it
     # The whole diff at once: git sees that a file was renamed only when it is given both names.
     p = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", tree, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M", "-U3",
                         "origin/%s...%s" % (base, head)], capture_output=True, text=True, errors="replace")
