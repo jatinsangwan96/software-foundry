@@ -175,6 +175,8 @@ def sort(message):
     if not all(isinstance(r, dict) and r.get("kind") in SCHEMA["properties"]["requests"]["items"]["properties"]["kind"]["enum"] and "summary" in r for r in found):
         raise RuntimeError("the message could not be sorted")
     written, out = talk(message) + "\n" + message["text"], []
+    if any(r.get("every") is True for r in found) and not PR.search(message["text"]):  # reviews named beside all the bugs are all of them too
+        found = [dict(r, every=True) if r["kind"] == "review" else r for r in found]
     for r in found[:5]:
         summary = " ".join(str(r["summary"]).split())[:240]
         if private(summary, written):  # their own words then: the summary goes to a chat others read
