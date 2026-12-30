@@ -218,8 +218,8 @@ def cmd_create(args):
                 if child.get("needs") != needs:
                     put(d, needs=needs)
                 was = read(os.path.join(d, "spec.md"))
-                if child.get("place") and not begun(child) and "since" in places.place(child):
-                    put(d, place=None)  # the plan changed: next asks for its place again
+                if not begun(child):
+                    places.drop(d, waiting=True)  # the plan changed: next asks for its place again
                 if was == spec or child.get("landed"):
                     continue
                 # which parts it stands beside is worth knowing, but is no work for it

@@ -104,7 +104,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 `children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `repo` is `null` for a job with parts, and until the plan has decided it. A part made from a plan also has `part` (its key), `needs` (`[{"part": "<job id>", "for": "build"|"merge"}]`), `session` (the Claude session started for it), `landed` once it is merged and published or on dev (a hotfix: in production), and `took`, the packages whose published version it was rebuilt on. `links` lists related jobs that stand on their own.
 
-`size` is how large the build is, 1 to 10, from the approved plan. `place` is written by `scripts/places.py` alone: `{since}` while the job waits for a building place, `{session, at}` while it has one; the board script clears it when the job leaves the build statuses. `session` on any job is the one a script started for it.
+`size` is how large the build is, 1 to 10, from the approved plan. `place` is written by `scripts/places.py` alone: `{since, then}` while the job waits for a building place (`then`: the status it goes on from), `{session, at}` while it has one; the board script clears it when the job leaves the build statuses. `session` on any job is the one a script started for it.
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 

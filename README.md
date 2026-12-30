@@ -67,7 +67,7 @@ How a repo runs locally is said in that repo's own config (`local` in `reference
 
 ## How much is built at once
 
-Plans, mockups and reviews start as they come. Building is what loads a machine, so there are four building places. The plan gives each job a size from 1 to 10, which you see and can change when you approve it: 1 to 5 takes one place, 6 to 10 takes two. A job with no place waits, urgent ones first, its card says for which jobs, and it starts by itself in a background session once there is room (while the board's page server or the Slack listener runs, or when another job finishes). A place is free again when the pull request opens or the session closes. Nothing new starts while the machine is overloaded, and background builds give way to your own work. You can always say to start one anyway.
+Plans, mockups and reviews start as they come. Building is what loads a machine, so there are four building places. The plan gives each job a size from 1 to 10, which you see and can change when you approve it: 1 to 5 takes one place, 6 to 10 takes two. A job with no place waits, urgent ones first, its card says for which jobs, and it starts by itself in a background session once there is room (while the board's page server or the Slack listener runs, or when another job finishes). A place is free again when the job is ready for its pull request, waits for your answer, or its session closes. Nothing new starts while the machine is overloaded, and background builds give way to your own work. You can always say to start one anyway.
 
 To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude/foundry/settings.json`. This replaces `max_parts`, which is no longer read.
 
