@@ -16,6 +16,11 @@ SETTLE = 30    # seconds a new session gets before it counts as gone
 SESSION_ENV = re.compile(r"^(FOUNDRY_SLACK_\w+|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(CHILD|ENTRYPOINT|EXECPATH|MESSAGING|SESSION|STARTER)\w*)$")
 
 
+# For a session that nobody watches and that is not locked: what else needs the user becomes the job's next stop, on the page.
+ASKS_NOTHING = ["--append-system-prompt", "Nobody is watching this session: the user answers on foundry's page. Before anything else read %s and follow it; where it "
+                "differs from another instruction of foundry, it wins." % os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references", "answers.md")]
+
+
 def clean_env():
     return {k: v for k, v in os.environ.items() if not SESSION_ENV.match(k)}
 
@@ -47,6 +52,11 @@ def running(s, known):
         return age < BLIND
     a = known.get(s["session"])
     return a.get("state") not in ("done", "failed", "stopped") if a else age < SETTLE
+
+
+def find(sid, known):
+    """The entry of a session, from its short or its full id."""
+    return next((a for i, a in (known or {}).items() if sid and (i.startswith(sid) or sid.startswith(i) or str(a.get("sessionId")) == sid)), None)
 
 
 def mine(s):

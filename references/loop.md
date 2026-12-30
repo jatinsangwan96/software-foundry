@@ -59,7 +59,7 @@ Base: <base branch>
 Preview: <url, or "none: <reason>">  (verifier, ux and ui only; preview.md, or parts.md § The local set)
 Skills for this stage, in order: <config.skills[stage] that passed the readiness check, or "none">
 Lessons: <FOUNDRY_HOME>/lessons/<agent>.md (read if it exists)
-Write only: <the one output path>
+Write only: <the output path, and the brief for the spec-writer, the designer and the approver>
 Reply: one line, "<output path>: <its first line>". Everything else goes in the file.
 ```
 

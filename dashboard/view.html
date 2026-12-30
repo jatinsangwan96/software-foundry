@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foundry file</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="One file of a job, easy to read or as it was written.">
+<script>document.documentElement.dataset.theme=localStorage.getItem("foundry-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/ask.css">
+<link rel="stylesheet" href="/css/view.css">
+<script type="module" src="/js/view.js"></script>
+</head>
+<body>
+<header class="top">
+ <a class="mark" href="/">Foundry</a><div class="here"><span id="vname"></span><small id="vjob"></small></div>
+ <div class="ctl"><div id="how"></div></div>
+ <nav class="pages" id="pages" aria-label="Foundry pages"></nav>
+</header>
+<main id="text"></main>
+</body>
+</html>

@@ -10,6 +10,8 @@
   board.pid                      process ID of the page server, so /foundry:board stop ends only that process
   serve.lock                     held while the page server is started or stopped
   repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
+  answers/<id>.json              what the user answered on a job's page, until it is carried out; <id>-asks.json: what they asked about it.
+                                 Written only by scripts/answers.py, and closed to locked sessions
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
@@ -37,6 +39,8 @@
   worktrees/<id>-<slug>/         builder checkout, removed when the job ends
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html
+    brief-plan.json  brief-design.json  brief-decision.json
+                                 what the pop-up shows of the plan, the design and the decision, in plain words (§ Briefs)
     pr.md                        review job: the reviewed PR's description, commits and partner PRs
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
@@ -87,6 +91,8 @@
   "part": null,
   "needs": [],
   "interventions": [],
+  "asked_by": null,
+  "history": [{ "at": "ISO-8601", "status": "intake" }],
   "created": "ISO-8601",
   "updated": "ISO-8601"
 }
@@ -110,7 +116,33 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 
+`history` has a line for every change of status, and `asked_by` (`{session, at}`) is the session that brought the job to the stop it is at; the board script writes both.
+
 `waiting_on` is `"you"`, `"other"` (a human reviewer, CI or another job) or `null`. `wait` is the one-line reason the board shows.
+
+## Briefs
+
+The user reads a job in its pop-up, not in its files. So who writes a file the user decides on writes a brief beside it, last: `brief-plan.json` (spec-writer, for `spec.md`), `brief-design.json` (designer, for `design.md`), `brief-decision.json` (approver, for `decision.md`).
+
+```json
+{
+  "summary": "People can search their notes. A search box sits above the list and finds words anywhere in a note.",
+  "notice": ["A search box above the list", "Results while you type"],
+  "same": ["The order of the notes"],
+  "risk": "Search may be slow with more than 10,000 notes; nobody has tried that yet.",
+  "questions": [
+    { "q": "Should archived notes be found too?", "why": "They are hidden in the list today, so finding them could surprise.",
+      "options": ["No, only what the list shows", "Yes, marked as archived"], "suggested": 0 }
+  ]
+}
+```
+
+- **Write for someone who has not read the plan and may not read code.** Short sentences, everyday words. No file, function or setting names, no abbreviations, no references to other questions or files. Name things as they are called on the screen.
+- `summary`: two or three sentences: what is wrong or wanted, and what will be done. `notice`: what people will see differently. `same`: what someone might fear changes and does not. `risk`: what was not tried or could go wrong, or `""`.
+- `questions`: only what the user must settle, most important first; everything under `Unknowns:` or `Open choices for the user` that is theirs, none of it left out. Each can be answered without opening the plan. `why` says in one or two sentences what depends on it.
+- `options`: two to four, each a full answer. `suggested` is the number of the one the plan is written for, counted from 0. Leave it out only when nothing can be suggested, such as a name only the user knows: any answer to such a question sends the plan back once more. The user can always answer in their own words, so no "other" option.
+- A bug's `## Product questions` are not repeated here; the pop-up takes them from there.
+- Limits: summary 900 characters, a question 300, `why` 600, an option 300. A file in another shape is left out, and the pop-up then shows the plan's own summary line and `Unknowns:`.
 
 ## board.json
 

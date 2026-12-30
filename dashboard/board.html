@@ -8,9 +8,10 @@
 <meta name="description" content="Foundry board: every job, every stage, what waits on you.">
 <script>document.documentElement.dataset.theme=localStorage.getItem("foundry-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Saira+Condensed:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Stencil+One&family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap">
 <link rel="stylesheet" href="/css/base.css">
 <link rel="stylesheet" href="/css/board.css">
+<link rel="stylesheet" href="/css/ask.css">
 <script type="module" src="/js/board.js"></script>
 </head>
 <body>
@@ -32,12 +33,10 @@
  <div class="edge r"><button type="button" class="nav" id="next" aria-label="Scroll bays right">&rsaquo;</button></div>
 </div>
 <dialog id="reader" aria-labelledby="rtitle">
- <header class="rh"><h2 id="rtitle"></h2><span id="rcode"></span><code id="rses" title="Run this in a terminal to open the session"></code><button type="button" id="rclose">Close</button></header>
- <div id="rbody">
-  <div class="tracks"><div id="rgrid"></div></div>
-  <div class="log"><div id="rfacts"></div><div><div id="rlog"></div>
-   <div id="rfile" hidden><div class="fh"><button type="button" id="rback">Back to history</button><b id="rname"></b></div><pre id="rtext" tabindex="0"></pre></div></div></div>
- </div>
+ <header class="rh"><div><h2 id="rtitle"></h2><span id="rcode"></span></div><button type="button" id="rclose">Close</button></header>
+ <div class="tracks" id="rtracks" hidden><div id="rgrid"></div></div>
+ <div id="rbody"><div id="rleft" tabindex="-1"></div><aside id="rside"></aside></div>
+ <footer id="rfoot" hidden></footer>
 </dialog>
 </body>
 </html>

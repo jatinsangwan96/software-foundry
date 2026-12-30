@@ -84,7 +84,7 @@ def settings(ref):
     # Foundry's own files, beside the folders it may read.
     # What Claude Code would load as settings from the folder the session starts in.
     config = [os.path.join(own, n) for n in ("lock.json", ".claude", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md")]
-    rest = [home(n) for n in ("settings.json", "sessions.json", "told.json", "repos.json", "backlog.md", "board.json", "listen-slack.json", "listen-slack.log", "slack-venv", "held")]
+    rest = [home(n) for n in ("settings.json", "sessions.json", "told.json", "repos.json", "backlog.md", "board.json", "listen-slack.json", "listen-slack.log", "slack-venv", "held", "answers")]
     hook = "%s %s hook %s" % (shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__)), ref)
     return {
         "env": {"CLAUDE_CODE_TMPDIR": temp(ref), "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"},

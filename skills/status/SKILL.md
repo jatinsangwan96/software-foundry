@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Read ${CLAUDE_PLUGIN_ROOT}/references/drive.md, ${CLAUDE_PLUGIN_ROOT}/references/review-jobs.md (for review jobs), ${CLAUDE_PLUGIN_ROOT}/references/parts.md (for a job with parts, or a part), ${CLAUDE_PLUGIN_ROOT}/references/git-safety.md and ${CLAUDE_PLUGIN_ROOT}/references/board-schema.md.
 
+A session told that nobody is watching it first follows ${CLAUDE_PLUGIN_ROOT}/references/answers.md, which wins where the two differ. In any other session, when the page has an answer for a job that waits for the user, a session of its own carries it out: after asking the user yourself, read `job.json` again before you act, and leave the job when its status has moved.
+
 1. Load `~/.claude/foundry/board.json`. Take every job not `done` or `abandoned`, or only the one $ARGUMENTS names: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py find <what the user gave>` (a code such as F-29, a number, words of its name, or `F-29 api` for one part). If it lists several, ask which.
 2. For each job, read its `job.json` and run drive.md from its current status. Jobs in `pr` poll GitHub. A job that is being built may have an open session of its own: `places.py take` says so (drive.md), and then it is left alone. Unless $ARGUMENTS names it, never build a job here that is `queued`: `places.py next` starts it in a session of its own. Review jobs follow review-jobs.md, and those in `posted` poll their PR (§ posted). Jobs in `on-dev` check whether a release has merged them (main contains the merge commit: `gh api repos/{o}/{r}/compare/<main>...<sha> --jq .status` is `behind` or `identical`), and if so move to `live`.
 3. Jobs from another repo: use that job's `repo_path` and its config, never the current directory's.

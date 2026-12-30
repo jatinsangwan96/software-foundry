@@ -13,7 +13,7 @@ A request that started by itself (`intake/chat.md` § Starting by itself) runs i
 | `question` | the finished answer; one asked in a chat may be posted there as it is, once you have ended | `plan` |
 | `review` | the finished review with its verdict and comments, which the session itself never posts | `post-review` |
 
-At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: `/foundry:status <code>`, run by the user, takes it from there. A review differs when `reviews.py posting` says **on**: set `waiting_on=null` and `wait="Being posted"` instead, and it is posted once you have ended.
+At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: the user answers on the job's page, or with `/foundry:status <code>`, and that takes it from there. A review differs when `reviews.py posting` says **on**: set `waiting_on=null` and `wait="Being posted"` instead, and it is posted once you have ended.
 
 ## A later round of a review
 

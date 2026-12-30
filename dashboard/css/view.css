@@ -1,0 +1,8 @@
+/* One file of a job, on a page of its own */
+body{background:var(--placard)}
+main{max-width:900px;margin:0 auto;padding:34px 22px 90px;font:400 17px/1.6 var(--read)}
+.top .here{white-space:normal}
+main.md h1{font-size:36px;line-height:1.1;margin:0 0 14px;text-wrap:balance}main.md h2{font-size:25px;margin-top:32px}main.md h3{font-size:20px}
+.lead{font-size:20px;line-height:1.5}
+main details{border-top:1px solid var(--line)}main details:last-of-type{border-bottom:1px solid var(--line)}main details+details{margin-top:0}main summary{padding:14px 0;font:700 20px/1.25 var(--sc);cursor:pointer}main details>.md{max-width:none;padding-bottom:18px}
+.raw{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}

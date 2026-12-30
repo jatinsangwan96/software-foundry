@@ -205,7 +205,7 @@ def parent_code(job, jobs):
 
 def launch(job_dir, job, cwd):
     """Open a session that goes on with a job. (error, session id); a job that may be starting has the id ""."""
-    error, sid = sessions.launch("/foundry:status " + board.code(job), cwd)
+    error, sid = sessions.launch("/foundry:status " + board.code(job), cwd, () if job.get("parent") else sessions.ASKS_NOTHING)
     if sid is not None:
         put(job_dir, session={"session": sid, "at": time.time()}, start=None)
     return error, sid

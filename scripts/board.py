@@ -139,6 +139,12 @@ def name(job):
 RELATIONS = ("parent", "children", "links")
 
 
+def times(job):
+    """How often the job came to the status it is at: a plan that was rewritten comes back as another stop."""
+    seen = [h for h in job.get("history") or [] if isinstance(h, dict) and h.get("status") == job.get("status")]
+    return max(1, len(seen))
+
+
 def as_id(v):
     return "%03d" % v if isinstance(v, int) and not isinstance(v, bool) else v
 
@@ -366,13 +372,14 @@ def cmd_new(args):
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
             "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "size": None, "place": None, "interventions": [],
-            "created": t, "updated": t,
+            "asked_by": None, "history": [], "created": t, "updated": t,
         }
         for k, v in sets:
             if k in ("id", "slug"):
                 die("id and slug are set by new")
             assign(job, k, v)
         job["kind"] = kind(job)
+        job["history"] = [{"at": t, "status": job["status"]}]
         write_json(os.path.join(job_dir, "job.json"), job)
         sync_board(h, board, job, job_dir, keep_note=False)
         relate(h, board, jid, {k for k, _ in sets if k in ("parent", "children")})
@@ -441,6 +448,13 @@ def cmd_set(args):
         if job.get("status") == "approve" != old:  # what is decided on the product after this, the verdict has not seen
             job["judged"] = time.time()
         job["updated"] = now()
+        if job.get("status") != old:
+            job["history"] = (job["history"] if isinstance(job.get("history"), list) else []) + [{"at": job["updated"], "status": job.get("status")}]
+        if job.get("waiting_on") != "you":
+            job["asked_by"] = None
+        elif any(k in ("status", "waiting_on") for k, _ in sets):  # which session brought it to this stop (answers.py)
+            sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+            job["asked_by"] = {"session": sid, "at": time.time()} if sid else None
         write_json(path, job)
         moved = job.get("status") != old
         sync_board(h, board, job, job_dir, note=note if note_given else None,
