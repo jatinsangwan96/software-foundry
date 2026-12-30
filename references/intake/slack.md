@@ -17,6 +17,7 @@
 | `tokens` | asks for the two tokens, in the user's own terminal |
 | `owner <name or member ID>` | who gets a direct message when a job that started by itself waits |
 | `watch <#channel>`, `watch off <#channel>`, `watch` | the channels where tagging the owner asks for a review; alone, lists them. |
+| `decisions <#channel> <name>…`, `decisions off`, `decisions` | where the product questions of a review are asked, and whom to tag (review-jobs.md § Product questions). The bot must be in that channel, and hear it (below) |
 | `hello`, `hello off` | the words, on standard input, it introduces itself with once in each channel it is added to; never in one shared with another company |
 | `start`, `stop` | keeps it running from login on (launchd), or stops it |
 | `status` | whether it is connected, what waits, which repo hears which channels |

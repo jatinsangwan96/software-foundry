@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import decisions  # noqa: E402
 import repos  # noqa: E402
 
 SECRET = re.compile(r"gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeprs]-[\w-]{10,}|xapp-[\w-]{10,}|AKIA[0-9A-Z]{16}|sk-[\w-]{20,}|AIza[\w-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|"
@@ -94,7 +95,7 @@ def draft(job_dir):
     parts = re.split(r"^## (.+?)\s*$", rest, flags=re.M)
     named = [(parts[i].strip().lower(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
     # The body may have headings of its own: it ends where the next part of the file begins.
-    ends, body, lines, now = {"line comments", "dropped", "evidence"}, None, "", None
+    ends, body, lines, now = {"line comments", "product questions", "dropped", "evidence"}, None, "", None
     for name, said in named:
         if name == "review body" or name in ends:
             now = name
@@ -201,7 +202,12 @@ def post_now(job_dir, chosen, leave):
         (here if line in stands(path) else moved).append((path, line, text))
     if moved:
         body += "\n\n**On lines outside this diff**\n\n" + "\n".join("- `%s:%d`: %s" % c for c in moved)
-    if SECRET.search(body + "\n" + "\n".join(t for _, _, t in here)):
+    questions = decisions.fresh(job_dir)
+    if questions:
+        body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
+            "The people who decide on the product are asked in the team's chat, and what they say comes back here." if decisions.where() else "Whoever decides on the product, please answer here.",
+            "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
+    if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")
     review = {"commit_id": head, "event": event, "body": body, "comments": [{"path": p, "line": k, "side": "RIGHT", "body": t} for p, k, t in here]}
     at = os.path.join(job_dir, "round-%d" % n)
@@ -212,6 +218,7 @@ def post_now(job_dir, chosen, leave):
     # Posted, but not noted, by a try that was cut off: then it is there already.
     done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() == body.strip()), None)
     done = done or gh(job, "--method", "POST", where, body=review)
+    decisions.note_down(job_dir, n, questions)
     say(job_dir, "status=posted", "waiting_on=other", "wait=Author's turn · #%s" % pr["number"], "--chip", str(n), "id=%s" % done["id"])
     return event, len(here), done.get("html_url") or pr["url"]
 
@@ -231,12 +238,16 @@ def overtaken(job_dir):
     shutil.copyfile(os.path.join(job_dir, "decision.md"), os.path.join(job_dir, "round-%d" % n, "not-posted.md"))
 
 
+def folder_of(job):
+    return os.path.join(board.home(), "jobs", "%s-%s" % (job["id"], job["slug"]))
+
+
 def ask_again(job, by):
     """What to answer when someone asks for another look, and whether a new round is due."""
     now = pull(job)
     if now.get("state") != "open":
         return "That pull request is %s, so there is nothing left to review." % ("merged" if now.get("merged") else "closed"), False
-    if now["head"]["sha"] == job["pr"].get("head"):
+    if now["head"]["sha"] == job["pr"].get("head") and not decisions.ready(folder_of(job)):
         return "There are no new commits since my last review. Push the changes, then ask me again here.", False
     due(job["source"], by)
     return "I will look at the new commits: round %d. It starts by itself when there is room, and I will say so here." % ((job.get("round") or 1) + 1), True

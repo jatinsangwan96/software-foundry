@@ -42,6 +42,8 @@
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted, written by scripts/reviews.py
               not-posted.md      review job: a finished review the author overtook with new commits
+    product.json                 review job: its product questions, who was asked where, the replies and what was decided,
+                                 written by scripts/decisions.py
     decision.md  retro.md  said-later.md   (what people added in the chat once work had started)
 ```
 

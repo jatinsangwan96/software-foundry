@@ -13,6 +13,9 @@
   listen_slack.py watch [off] <#channel>
                                     channels where tagging the owner, not the bot, asks for the review of a pull
                                     request. Alone, watch lists them
+  listen_slack.py decisions [off] <#channel> <name|ID>...
+                                    where product questions that a review raises are asked, and whom to tag. Alone,
+                                    decisions shows it
   listen_slack.py start | stop      keep it running in the background, from login on (macOS), or stop it
   listen_slack.py status            whether it runs, as which bot, in which channels, and what waits
   listen_slack.py run               listen in the foreground
@@ -45,9 +48,11 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import autostart  # noqa: E402
 import board  # noqa: E402
+import decisions  # noqa: E402
 import intake  # noqa: E402
 import places  # noqa: E402
 import repos  # noqa: E402
+import reviews  # noqa: E402
 import sessions  # noqa: E402
 import starts  # noqa: E402
 
@@ -197,7 +202,12 @@ class Bot:
         """Whether an event is someone asking the bot for something."""
         if e.get("bot_id") or e.get("user") in (None, self.id) or e.get("subtype") not in (None, "file_share", "thread_broadcast"):
             return False
-        return e.get("type") == "app_mention" or e.get("channel_type") == "im" or "<@%s" % self.id in (e.get("text") or "") or self.for_owner(e) or self.follows(e)
+        return e.get("type") == "app_mention" or e.get("channel_type") == "im" or "<@%s" % self.id in (e.get("text") or "") or self.for_owner(e) or self.follows(e) or self.decides(e)
+
+    def decides(self, e):
+        """Whether a message replies to product questions this bot asked."""
+        at = decisions.where()
+        return bool(at and e.get("thread_ts") and e.get("thread_ts") != e.get("ts") and not e.get("ask") and decisions.thread(e.get("channel"), e["thread_ts"]))
 
     def follows(self, e):
         """Whether a message without any tag replies in a thread whose first message tagged the bot."""
@@ -217,7 +227,7 @@ class Bot:
         """Write it down first; the work comes after Slack has been told."""
         name = "%s-%s%s.json" % (e["channel"], e["ts"], "-" + e["use"] if e.get("use") else "")
         if re.fullmatch(r"[A-Z0-9]+-[0-9.]+(-[0-9.]+)?\.json", name) and not os.path.exists(os.path.join(self.new, name)):
-            intake.write(os.path.join(self.new, name), json.dumps(dict({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask", "use")}, tagged=self.for_owner(e), follow=e.get("channel_type") != "im" and self.follows(e))))
+            intake.write(os.path.join(self.new, name), json.dumps(dict({k: e.get(k) for k in ("channel", "ts", "thread_ts", "user", "text", "files", "channel_type", "ask", "use")}, tagged=self.for_owner(e), follow=e.get("channel_type") != "im" and self.follows(e), decides=self.decides(e))))
         self.work.put(name)
 
     def on_request(self, client, req):
@@ -372,6 +382,8 @@ class Bot:
         e = repos.read(full)
         if not e:
             return
+        if e.get("decides"):
+            return self.each_try(full, name, e, self.decided)
         if not e.get("tries") and not e.get("ask") and not e.get("tagged") and not e.get("follow"):
             try:
                 self.web.reactions_add(channel=e["channel"], timestamp=e["ts"], name="eyes")
@@ -412,6 +424,66 @@ class Bot:
                 self.say(e, "Something went wrong here and I could not add this. Please tag me again later.")
             except Exception:
                 pass
+
+    # -- product questions --
+
+    def ask_decisions(self, _=None):
+        """Ask the product questions of posted reviews in the channel chosen for them, each once."""
+        at = decisions.where()
+        for d, job, questions in decisions.to_ask() if at else []:
+            reads = self.outside(at["channel"])
+            if reads is None:
+                return
+            text = decisions.words(job, questions)
+            if reads or intake.private(text, " ".join([str(job.get("remote"))] + list(repos.paths()))):
+                autostart.note("decisions-%s" % job["id"], "I did not ask the product questions of %s %s, because %s." % (board.code(job), board.name(job),
+                               "the bot is not in #%s" % at["name"] if reads == "gone" else "another company reads #%s" % at["name"] if reads else "they say something about you"))
+                continue
+            tags = " ".join("<@%s>" % u for u in at.get("tag") or {})
+            decisions.asked(d, questions, at["channel"], "")  # noted first, or a hiccup right after it would ask them again
+            try:
+                said = self.web.chat_postMessage(channel=at["channel"], text=(tags + "\n" + safe(text)).strip(), unfurl_links=False, unfurl_media=False)
+            except Exception:
+                decisions.asked(d, questions, None, None)
+                raise
+            decisions.asked(d, questions, at["channel"], said["ts"])
+            log.info("asked %d product questions", len(questions))
+
+    def decided(self, e):
+        """A reply to product questions: kept, and once it settles one that is said, and brought to the review."""
+        d = decisions.thread(e["channel"], e["thread_ts"])
+        who = self.person(e["user"])
+        if not d or e["user"] not in self.own:
+            return
+        link = self.web.chat_getPermalink(channel=e["channel"], message_ts=e["ts"])["permalink"]
+        settled = decisions.answer(d, e["channel"], e["thread_ts"], {"ts": e["ts"], "who": who, "text": plain(e.get("text"), self.id), "link": link})
+        if not settled:
+            return
+        job, more = repos.read(os.path.join(d, "job.json")), ""
+        if decisions.ready(d) and job.get("status") == "posted" and autostart.settings():
+            if not job.get("source"):
+                job["source"] = "product-" + job["id"]
+                intake.adopt(d, job, job["source"])
+            reviews.due(job["source"], who)
+            more = " I bring it to the pull request now."
+        elif not decisions.ready(d):
+            more = " The other questions here are still open."
+        self.say(e, "Noted:\n%s\n%s" % ("\n".join("• " + q["decision"] for q in settled), more.strip()))
+
+    def each_try(self, full, name, e, do):
+        """Do something with a message that was written down; three tries, and then the owner hears of it."""
+        try:
+            do(e)
+            os.remove(full)
+        except Exception as x:
+            e["tries"] = e.get("tries", 0) + 1
+            log.error("a reply failed, try %d: %s", e["tries"], type(x).__name__)
+            if e["tries"] < 3:
+                intake.write(full, json.dumps(e))
+                threading.Timer(20 * e["tries"], self.work.put, [name]).start()
+            else:
+                os.replace(full, full + ".failed")
+                autostart.note("decision-%s" % e["ts"].replace(".", "-"), "I could not take up a reply to a product question. Please look at the thread yourself.")
 
     def worker(self):
         while True:
@@ -482,6 +554,7 @@ class Bot:
             except Exception as x:
                 log.error("could not see its channels: %s", type(x).__name__)
             self.each("post a review", autostart.finish, sessions)
+            self.each("ask a product question", self.ask_decisions, None)
             self.each("report", self.look, sessions)
             if self.each("start a request", autostart.tick, sessions):
                 log.info("started one request")
@@ -688,7 +761,8 @@ def ask(method, **args):
     return said
 
 
-def cmd_owner(who):
+def member(who):
+    """(id, name) of the one member of the workspace who goes by a name."""
     team, found, cursor = ask("auth.test")["team_id"], [], ""
     while True:
         page = ask("users.list", limit=200, cursor=cursor)
@@ -701,10 +775,33 @@ def cmd_owner(who):
         if not cursor:
             break
     if len(found) != 1:
-        sys.exit("listen_slack.py: " + ("no member has exactly that name" if not found else "several have that name; use the member ID: " + ", ".join("%s (%s)" % f for f in found)))
+        sys.exit("listen_slack.py: %s: " % who + ("no member has exactly that name" if not found else "several have that name; use the member ID: " + ", ".join("%s (%s)" % f for f in found)))
+    return found[0]
+
+
+def cmd_owner(who):
+    at, name = member(who)
     with autostart.change("settings") as data:
-        data["slack"] = dict(data["slack"] if isinstance(data.get("slack"), dict) else {}, owner=found[0][0])
-    print("%s (%s) gets a direct message when a job waits" % (found[0][1], found[0][0]))
+        data["slack"] = dict(data["slack"] if isinstance(data.get("slack"), dict) else {}, owner=at)
+    print("%s (%s) gets a direct message when a job waits" % (name, at))
+
+
+def room(name):
+    return next((c["id"] for c in rooms(lambda **a: ask("users.conversations", **a)) if c.get("name", "").lower() == name.lstrip("#").lower()), None) \
+        or sys.exit("listen_slack.py: the bot is not in a channel of that name; invite it there first")
+
+
+def cmd_decisions(args):
+    if args:
+        new = None
+        if args != ["off"]:
+            if len(args) < 2:
+                sys.exit("listen_slack.py: name the channel, then everyone to tag")
+            new = {"channel": room(args[0]), "name": args[0].lstrip("#").lower(), "tag": dict(member(w) for w in args[1:])}
+        with autostart.change("settings") as data:
+            data["slack"] = dict(data["slack"] if isinstance(data.get("slack"), dict) else {}, decisions=new)
+    at = decisions.where()
+    print("product questions of a review are asked in #%s, tagging %s" % (at["name"], ", ".join(at["tag"].values())) if at else "product questions of a review stay in the review")
 
 
 def cmd_watch(args):
@@ -717,8 +814,7 @@ def cmd_watch(args):
         else:
             if not owner():
                 sys.exit("listen_slack.py: run owner <your name in Slack> first")
-            at = next((c["id"] for c in rooms(lambda **a: ask("users.conversations", **a)) if c.get("name", "").lower() == name), None) \
-                or sys.exit("listen_slack.py: the bot is not in a channel of that name; invite it there first")
+            at = room(name)
         with autostart.change("settings") as data:
             s = data["slack"] if isinstance(data.get("slack"), dict) else {}
             w = {c: n for c, n in now.items() if c != at}
@@ -811,6 +907,8 @@ def cmd_status():
         print("nobody is told when a job waits: run owner <your name in Slack>")
     if watched():
         cmd_watch([])
+    if decisions.where():
+        cmd_decisions([])
     for repo, i in sorted(intake.known().items()):
         print("%s: channels %s; also called %s" % (repo, ", ".join((i.get("slack") or {}).get("channels") or []) or "none", ", ".join(i.get("names") or []) or "nothing else"))
 
@@ -821,6 +919,8 @@ def main(argv):
         cmd_manifest(argv[2])
     elif argv[1:] in (["hello"], ["hello", "off"]):
         cmd_hello(len(argv) == 3)
+    elif argv[1:2] == ["decisions"]:
+        cmd_decisions(argv[2:])
     elif argv[1:2] == ["watch"] and (len(argv) < 4 and argv[2:] != ["off"] or len(argv) == 4 and argv[2] == "off"):
         cmd_watch(argv[2:])
     elif len(argv) == 3 and argv[1] == "owner":
