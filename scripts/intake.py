@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -99,6 +100,10 @@ def write(path, text):
 
 
 # ---- what is asked ----
+
+def keep(path, state):
+    write(path, json.dumps(state, indent=2) + "\n")
+
 
 def talk(message):
     lines = ["%s: %s" % (t.get("who") or "someone", t["text"]) for t in message.get("thread") or []]
@@ -289,11 +294,9 @@ def again(message, refs):
 
 def addresses():
     """{ref: where to report on it}, for the requests queued while requests could start by themselves."""
-    out = {}
-    for f in os.listdir(home()) if os.path.isdir(home()) else []:
-        s = repos.read(os.path.join(home(), f)) if f.endswith(".json") else {}
-        if s.get("to"):
-            out.update({r: s["to"] for r in s.get("refs") or []})
+    out, all_ = {}, [repos.read(os.path.join(home(), f)) for f in os.listdir(home()) if f.endswith(".json")] if os.path.isdir(home()) else []
+    for s in sorted((s for s in all_ if s.get("to")), key=lambda s: s.get("at") or 0):  # a review may be asked for in several threads: the last one hears of it
+        out.update({r: s["to"] for r in s.get("refs") or []})
     return out
 
 
@@ -309,13 +312,13 @@ def fit(text, ref):
         text.split(": ")[0] + "." + "".join("\n" + u for u in re.findall(r"https://github\.com/\S+", text)))
 
 
-def next_round(message, refs):
+def next_round(message, refs, asked=None):
     """The answer when someone of the team asks for another look at a review that was posted; None for anything
     else, and False when they ask for the review of another pull request, which is a request of its own."""
     if message.get("own") is not True or not autostart.settings():
         return None
     posted = [(d, j) for d, j in board.every_job(board.home()) if j.get("source") in refs and j.get("type") == "review" and j.get("status") == "posted"]
-    if not posted or {r["kind"] for r in sort(message) if r["kind"] in WORK} != {"review"}:  # another look, and nothing else
+    if not posted or {r["kind"] for r in asked or sort(message) if r["kind"] in WORK} != {"review"}:  # another look, and nothing else
         return None
     meant = {("%s/%s" % m.groups()[:2]).lower() + "#" + m.group(3) for m in PR.finditer(message["text"])}
     if meant:
@@ -366,7 +369,7 @@ def adopt(d, job, ref):
     p = subprocess.run([sys.executable, os.path.join(HERE, "board.py"), "set", d, "source=" + ref], capture_output=True, text=True)
     if p.returncode:
         raise RuntimeError("the job could not be updated")
-    for key in ["started"] + [k for r in job.get("rounds") or [] if r.get("id") for k in ("review:%s" % r["id"], "review:%s:owner" % r["id"])]:
+    for key in ["started"] + ["round:%d" % n for n in range(2, (job.get("round") or 1) + 1)] + [k for r in job.get("rounds") or [] if r.get("id") for k in ("review:%s" % r["id"], "review:%s:owner" % r["id"])]:
         autostart.told(ref, key)
 
 
@@ -406,10 +409,15 @@ def sift(prs, own, whole):
             if reviews.login(now) == me:
                 return "own", url, None
             head, (d, job) = now["head"]["sha"], review_of(remote, n)
-            if whole or not job:
-                anyone, mine = standing(reviews.gh(at, "repos/%s/pulls/%s/reviews?per_page=100" % (remote, n)), head, me)
-                if mine or whole and anyone:
-                    return "approved", url, None
+            given = []
+            for page in range(1, 11):  # GitHub gives the oldest first
+                more = reviews.gh(at, "repos/%s/pulls/%s/reviews?per_page=100&page=%d" % (remote, n, page))
+                given += more
+                if len(more) < 100:
+                    break
+            anyone, mine = standing(given, head, me)
+            if mine or whole and anyone:
+                return "approved", url, None
         except reviews.Unreachable:
             raise
         except reviews.Held as x:
@@ -426,37 +434,40 @@ def sift(prs, own, whole):
         return list(pool.map(one, prs))
 
 
-def begin(message, state, found, auto, on):
-    """Queue what is new and the next rounds. The lines to say, one for each."""
-    made, lines = [], []
+def lay_out(message, state, found, auto, on):
+    """What is to be done for each pull request found, with its ref: kept before anything is added, so that a
+    second try does the same again and never gives one ref to two requests."""
+    steps, k = [], len(state["refs"])
+    for what, url, more in sorted((x for x in found if x[0] in ("new", "round")), key=lambda x: x[0]):
+        ref = None
+        if what == "new" or not more[1].get("source"):
+            k += 1
+            ref = message["key"] + ("-%d" % k if k > 1 else "")
+        steps.append({"ref": ref, "url": url, "repo": more, "auto": auto} if what == "new" else
+                     {"ref": ref or more[1]["source"], "url": url, "dir": more[0], "adopt": bool(ref), "round": (more[1].get("round") or 1) + 1})
+    return {"steps": steps, "on": on}
 
-    def ref():
-        k = len(state["refs"]) + len(made) + 1
-        return message["key"] + ("-%d" % k if k > 1 else "")
 
-    for what, url, repo in found:
-        if what == "new":
-            at = ref()
-            add(repo, url, "review", at, auto)
-            made.append((at, url))
-            lines.append("• " + url)
-    if made:
-        record(message, made)
-    for what, url, more in found:
-        if what == "round":
-            d, job = more
-            later(message, os.path.join(d, "said-later.md"))
-            if not job.get("source"):
-                job["source"] = ref()
-                adopt(d, job, job["source"])
-                made.append((job["source"], url))
-                record(message, made[-1:])
-            if job["source"] not in reviews.rounds_due():
-                reviews.due(job["source"], message.get("who") or "")
-            lines.append("• %s, the new commits: round %d" % (url, (job.get("round") or 1) + 1))
-    state["refs"] += [r for r, _ in made]
-    if made and on and message.get("to"):
-        state["to"] = message["to"]
+def carry_out(message, state, plan):
+    """The lines to say, one for each step. Doing it twice adds nothing twice."""
+    steps, lines = plan["steps"], []
+    new = [(s["ref"], s["url"]) for s in steps if "dir" not in s or s["adopt"]]
+    if new:
+        record(message, new)
+    for s in steps:
+        if "dir" not in s:
+            add(s["repo"], s["url"], "review", s["ref"], s["auto"])
+            lines.append("• " + s["url"])
+            continue
+        if s["adopt"]:
+            adopt(s["dir"], board.read_json(os.path.join(s["dir"], "job.json")), s["ref"])
+        if s["ref"] not in reviews.rounds_due():
+            later(message, os.path.join(s["dir"], "said-later.md"))
+            reviews.due(s["ref"], message.get("who") or "")
+        lines.append("• %s, the new commits: round %d" % (s["url"], s["round"]))
+    state["refs"] += [s["ref"] for s in steps if s["ref"] not in state["refs"]]
+    if steps and plan["on"] and message.get("to"):  # whoever asked last hears how it goes
+        state["to"], state["at"] = message["to"], time.time()
     return lines
 
 
@@ -466,55 +477,66 @@ def tagged(message, source):
     state_path = os.path.join(home(), message["key"] + ".json")
     with open(os.path.join(home(), "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        state = {"seen": [], "refs": [], "todo": {}, "review": False, **repos.read(state_path)}
+        state = {"seen": [], "refs": [], "todo": {}, "review": False, "plans": {}, **repos.read(state_path)}
         if message["id"] in state["seen"]:
             return None
-        own, on = message.get("own") is True, bool(autostart.settings())
-        found = sift(meant(message), own, False)  # everything is looked up before anything is added: a second try starts over
-        notes = {"unknown": "its repo is not set up in foundry", "outside": "someone from outside your workspace asks for another look"}
-        left = ["%s: %s" % (u, more if w == "refused" else notes[w] if w in notes else "nothing was pushed since the review in " + board.code(more))
-                for w, u, more in found if w in ("unknown", "outside", "refused", "same")]
-        if not on:
-            left += ["%s: new commits, and another look is asked for (/foundry:status %s)" % (u, board.code(more[1])) for w, u, more in found if w == "round"]
-            found = [x for x in found if x[0] != "round"]
-        for w, _, d in found:
-            if w == "going":
-                later(message, os.path.join(d, "said-later.md"))
-        lines = begin(message, state, found, on and own, on)
-        if left:
-            autostart.note(message["key"] + "-tag", "You were tagged, and I left this to you:\n%s\n%s" % ("\n".join(left), message.get("link") or ""))
+        plan = state["plans"].get(message["id"])
+        if not plan:
+            own, on = message.get("own") is True, bool(autostart.settings())
+            found = sift(meant(message), own, False)
+            notes = {"unknown": "its repo is not set up in foundry", "outside": "someone from outside your workspace asks for another look"}
+            left = ["%s: %s" % (u, more if w == "refused" else notes[w] if w in notes else "nothing was pushed since the review in " + board.code(more))
+                    for w, u, more in found if w in ("unknown", "outside", "refused", "same")]
+            if not on:
+                left += ["%s: new commits, and another look is asked for (/foundry:status %s)" % (u, board.code(more[1])) for w, u, more in found if w == "round"]
+                found = [x for x in found if x[0] != "round"]
+            plan = dict(lay_out(message, state, found, on and own, on), auto=on and own, left=left)
+            state["plans"][message["id"]] = plan
+            keep(state_path, state)
+            for w, _, d in found:
+                if w == "going":
+                    later(message, os.path.join(d, "said-later.md"))
+        lines = carry_out(message, state, plan)
+        if plan["left"]:
+            autostart.note("%s-tag-%s" % (message["key"], message["id"].replace(".", "-")), "You were tagged, and I left this to you:\n%s\n%s" % ("\n".join(plan["left"]), message.get("link") or ""))
         state["seen"].append(message["id"])
+        state["plans"].pop(message["id"])
         state["owner"] = (state.get("owner") or []) + [message["id"]]
-        write(state_path, json.dumps(state, indent=2) + "\n")
-        return ("I will review this. %s\n" % when(on and own) + "\n".join(lines)) if lines else None
+        keep(state_path, state)
+        return ("I will review this. %s\n" % when(plan["auto"]) + "\n".join(lines)) if lines else None
 
 
 def when(auto):
     return "It starts by itself when there is room, and I will say so here." if auto else "It starts when someone picks it up."
 
 
-def every(message, state, on):
+def every(message, state, on, path):
     """Review each open pull request of the channel that nobody approved. The answer."""
     if not message.get("channel") or not message.get("history"):
         return "I can only do that in a channel."
     if message.get("runs") is not True:  # it is a lot of work at once, under that person's name
         return "Only the person who runs me can ask for all of them at once. Tag me with the address of the one you mean."
-    prs = {}
-    for text in message["history"]():
-        for m in PR.finditer(text):
-            prs.setdefault(tuple(x.lower() for x in m.groups()), m.groups())
-    found = sift(list(prs.values()), True, True)
-    if not on:
-        found = [x if x[0] != "round" else ("same", x[1], x[2][1]) for x in found]
-    lines = begin(message, state, found, on, on)
-    count = lambda w: sum(x[0] == w for x in found)
-    off = sorted({more.split("/")[-1] for w, _, more in found if w == "unknown"})
-    left = [t % n for w, t in (("approved", "%d approved"), ("closed", "%d merged or closed"), ("own", "%d your own"), ("waits", "%d already waiting for me"),
-                               ("going", "%d being reviewed now"), ("same", "%d with nothing new since my review"), ("refused", "%d I may not read"), ("unknown", "%d in repos not set up in foundry"))
-            for n in [count(w)] if n]
-    said = "I read the last %d days of this channel and found %d pull requests." % (DAYS, len(found))
-    said += (" I will review %d. %s\n%s" % (len(lines), "They start by themselves, a few at a time, and I will say so here." if on else "They start when someone picks them up.", "\n".join(lines))) if lines else " There is nothing new to review."
-    return said + ("\nLeft out: " + ", ".join(left) + (" (%s)" % ", ".join(off) if off else "") + "." if left else "")
+    plan = state["plans"].get(message["id"])
+    if not plan:
+        prs = {}
+        for text in message["history"]():
+            for m in PR.finditer(text):
+                prs.setdefault(tuple(x.lower() for x in m.groups()), m.groups())
+        found = sift(list(prs.values()), True, True)
+        if not on:
+            found = [x if x[0] != "round" else ("same", x[1], x[2][1]) for x in found]
+        count = lambda w: sum(x[0] == w for x in found)
+        off = sorted({more.split("/")[-1] for w, _, more in found if w == "unknown"})
+        left = [t % n for w, t in (("approved", "%d approved"), ("closed", "%d merged or closed"), ("own", "%d your own"), ("waits", "%d already waiting for me"),
+                                   ("going", "%d being reviewed now"), ("same", "%d with nothing new since my review"), ("refused", "%d I may not read"), ("unknown", "%d in repos not set up in foundry"))
+                for n in [count(w)] if n]
+        plan = dict(lay_out(message, state, found, on, on), found=len(found), left=", ".join(left) + (" (%s)" % ", ".join(off) if off else ""))
+        state["plans"][message["id"]] = plan
+        keep(path, state)
+    lines = carry_out(message, state, plan)
+    said = "I read the last %d days of this channel and found %d pull requests." % (DAYS, plan["found"])
+    said += (" I will review %d. %s\n%s" % (len(lines), "They start by themselves, a few at a time, and I will say so here." if plan["on"] else "They start when someone picks them up.", "\n".join(lines))) if lines else " There is nothing new to review."
+    return said + ("\nLeft out: " + plan["left"] + "." if plan["left"] else "")
 
 
 def follows(key, root):
@@ -528,43 +550,50 @@ def handle(message, source):
     state_path = os.path.join(home(), message["key"] + ".json")
     with open(os.path.join(home(), "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        state = {"seen": [], "refs": [], "todo": {}, "review": False, **repos.read(state_path)}
+        state = {"seen": [], "refs": [], "todo": {}, "review": False, "plans": {}, **repos.read(state_path)}
         if message["id"] in state["seen"]:
             return None
-
-        def keep():
-            write(state_path, json.dumps(state, indent=2) + "\n")
 
         def done(reply):
             state["seen"].append(message["id"])
             state["todo"].pop(message["id"], None)
-            keep()
+            state["plans"].pop(message["id"], None)
+            if reply and state.get("to"):
+                state["at"] = time.time()
+            keep(state_path, state)
             return reply
 
         todo = state["todo"].get(message["id"])
         if not todo:
-            if state["review"] and PR.search(message["text"]):  # the address that was asked for
+            # Without a tag it may not be meant for the bot at all: that is settled before anything is kept or begun.
+            asked = sort(message) if message.get("follow") else None
+            if asked is not None and not any(r["kind"] in WORK for r in asked):
+                again(message, state["refs"])  # their words stay with the request, and nothing is said
+                return done(None)
+            if state["review"] and PR.search(message["text"]) and (asked is None or any(r["kind"] == "review" for r in asked)):  # the address that was asked for
                 requests = [{"kind": "review", "summary": "", "urgent": False}]
             else:
-                reply = next_round(message, state["refs"])
+                reply = next_round(message, state["refs"], asked)
                 if reply is None:
                     reply = again(message, state["refs"])
-                if reply and message.get("follow") and not any(r["kind"] in WORK for r in sort(message)):
-                    return done(None)  # kept with the request, and nothing to say about it
                 if reply:  # one thread, one job
                     return done(reply)
-                requests = sort(message)
+                requests = asked or sort(message)
                 if message.get("sent"):
                     requests = [r if r["kind"] in WORK else dict(r, kind="feature") for r in requests] or [
                         {"kind": "feature", "summary": " ".join(message["text"].split())[:240] or "(no words)", "urgent": False}]
                 requests = [r for r in requests if r["kind"] in WORK]
             if not requests:
-                return done(None if message.get("follow") else HELP)
-            if any(r["kind"] == "review" and r.get("every") is True for r in requests) and not PR.search(message["text"]):
-                return done(every(message, state, bool(autostart.settings())))
+                return done(HELP)
+            first, whole = "", [r for r in requests if r["kind"] == "review" and r.get("every") is True]
+            if whole and not PR.search(message["text"]):
+                first = every(message, state, bool(autostart.settings()), state_path)
+                requests = [r for r in requests if r not in whole]
+                if not requests:
+                    return done(first)
             # Kept before anything is added: a second try must not sort them another way.
-            todo = state["todo"][message["id"]] = {"requests": requests, "from": len(state["refs"])}
-            keep()
+            todo = state["todo"][message["id"]] = {"requests": requests, "from": len(state["refs"]), "first": first}
+            keep(state_path, state)
         requests, n = todo["requests"], todo["from"]
         on = bool(autostart.settings())
         auto = on and message.get("own") is True
@@ -597,5 +626,5 @@ def handle(message, source):
             if on and message.get("to"):
                 state["to"] = message["to"]
         state["review"] = missing
-        return done(("Added to the backlog. %s\n" % ("It starts by itself when there is room, and I will say so here." if auto else "It starts when someone picks it up.") if made else "") + "\n".join(lines)
+        return done((todo["first"] + "\n" if todo.get("first") else "") + ("Added to the backlog. %s\n" % ("It starts by itself when there is room, and I will say so here." if auto else "It starts when someone picks it up.") if made else "") + "\n".join(lines)
                     + ("\nWhich project it belongs to is worked out when it is planned." if unsure else ""))

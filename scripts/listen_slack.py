@@ -58,6 +58,7 @@ LABEL = "foundry.listen-slack"
 TOKENS = {"bot": r"xoxb-\d+-\d+-[A-Za-z0-9]+", "app": r"xapp-\d-[A-Z0-9]+-\d+-[a-f0-9]+"}
 CHECK = {"bot": "auth.test", "app": "apps.connections.open"}   # what each token is for, asked of Slack
 LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
+OLD_THREADS = 30 * 24 * 3600   # how much further back a thread may have begun that still gets replies
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
 TALK = 50                   # how much of a thread is read: how it began, and what was said last
@@ -149,6 +150,15 @@ def plain(text, bot):
     text = re.sub(r"<([^|>]+)\|([^>]*)>", lambda m: m.group(1) if m.group(2) in m.group(1) else "%s (%s)" % (m.group(2), m.group(1)), text)
     text = re.sub(r"<([^>]+)>", r"\1", text)
     return html.unescape(text).strip()
+
+
+def words(m, bot):
+    """What a message says. An app often says it in the parts beside the text: then the pull requests named there."""
+    text = plain(m.get("text"), bot)
+    if intake.PR.search(text):
+        return text
+    beside = json.dumps([m.get("blocks"), m.get("attachments")], ensure_ascii=False)
+    return "\n".join([text] + ["https://github.com/%s/%s/pull/%s" % x.groups() for x in intake.PR.finditer(beside)])
 
 
 def safe(text):
@@ -286,17 +296,26 @@ class Bot:
 
     def lately(self, channel):
         """The words written in a channel in the last days, with those in its threads."""
-        said, cursor, since = [], None, "%.6f" % (time.time() - intake.DAYS * 24 * 3600)
-        while True:
-            page = self.web.conversations_history(channel=channel, oldest=since, limit=200, cursor=cursor)
-            for m in page["messages"]:
+        since, said = time.time() - intake.DAYS * 24 * 3600, []
+
+        def pages(call, **args):
+            cursor = None
+            while True:
+                page = call(channel=channel, limit=200, cursor=cursor, **args)
+                yield from page["messages"]
+                cursor = (page.get("response_metadata") or {}).get("next_cursor")
+                if not cursor:
+                    return
+
+        for m in pages(self.web.conversations_history, oldest="%.6f" % (since - OLD_THREADS)):  # an older thread may have new replies
+            if not m.get("reply_count"):
                 more = [m]
-                if m.get("reply_count"):
-                    more = self.web.conversations_replies(channel=channel, ts=m["ts"], limit=200)["messages"]
-                said += [x.get("text") or "" for x in more if x.get("user") != self.id]
-            cursor = (page.get("response_metadata") or {}).get("next_cursor")
-            if not cursor:
-                return [plain(t, self.id) for t in said]
+            elif float(m.get("latest_reply") or m["ts"]) >= since:
+                more = list(pages(self.web.conversations_replies, ts=m["ts"]))
+            else:
+                continue
+            said += [x for x in more if x.get("user") != self.id and float(x["ts"]) >= since]
+        return [words(m, self.id) for m in said]
 
     def say(self, e, text):
         text = safe(text)
