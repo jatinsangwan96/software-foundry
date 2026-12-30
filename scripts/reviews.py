@@ -98,7 +98,7 @@ def draft(job_dir):
     parts = re.split(r"^## (.+?)\s*$", rest, flags=re.M)
     named = [(parts[i].strip().lower(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
     # The body may have headings of its own: it ends where the next part of the file begins.
-    ends, body, lines, now = {"line comments", "product questions", "dropped", "evidence"}, None, "", None
+    ends, body, lines, now = {"line comments", "product questions", "answered on the pull request", "dropped", "evidence"}, None, "", None
     for name, said in named:
         if name == "review body" or name in ends:
             now = name
@@ -205,13 +205,15 @@ def post_now(job_dir, chosen, leave):
         (here if line in stands(path) else moved).append((path, line, text))
     if moved:
         body += "\n\n**On lines outside this diff**\n\n" + "\n".join("- `%s:%d`: %s" % c for c in moved)
+    decisions.found(job_dir)
     asked = decisions.written(job_dir)
     questions = [q for q in decisions.fresh(job_dir, n) if "Q%d" % (asked.index(q) + 1) not in leave]
     decided = decisions.taken(job_dir, n)
     if decided:
         body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(q["text"]), q["decision"]) for q in decided)
     if questions:
-        body += "\n\n**Product questions**\n\nThe code cannot settle these. Whoever decides on the product, please answer here, or in the team's chat if you were asked there.\n\n%s" % (
+        body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
+            "Whoever decides on the product is asked in the team's chat." if decisions.people() else "Whoever decides on the product, please answer here.",
             "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
     if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")

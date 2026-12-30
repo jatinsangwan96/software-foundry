@@ -439,6 +439,11 @@ def addresses():
     return out
 
 
+def origins():
+    """{ref: key of the thread it was reported in}, for problems that were found by looking through a channel."""
+    return {r: f[:-5] for f in (os.listdir(home()) if os.path.isdir(home()) else []) if f.endswith(".json") for r in repos.read(os.path.join(home(), f)).get("own") or []}
+
+
 def fit(text, ref):
     """What may be said in the thread of a request: nothing about the owner that nobody wrote there."""
     try:
@@ -616,7 +621,7 @@ def carry_out(message, state, plan):
             theirs = os.path.join(home(), s["thread"] + ".json")
             known_ = {"seen": [], "refs": [], "todo": {}, "review": False, **repos.read(theirs)}
             if s["ref"] not in known_["refs"]:  # who tags the bot there hears that it has this already
-                keep(theirs, dict(known_, refs=known_["refs"] + [s["ref"]]))
+                keep(theirs, dict(known_, refs=known_["refs"] + [s["ref"]], own=(known_.get("own") or []) + [s["ref"]]))
             lines.append("• %s%s%s" % (s["text"], " (in %s)" % s["repo"] if s["repo"] else "", "" if s["auto"] or not plan["on"] else ". It waits for you: someone from outside the workspace wrote there"))
             continue
         if "dir" not in s:

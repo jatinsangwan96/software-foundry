@@ -442,24 +442,32 @@ class Bot:
 
     # -- product questions --
 
-    def spots(self, job, address):
+    def spots(self, job, address, key=None):
         """Each (channel, thread, its messages) where the questions of a job may belong, the best first: the thread that
-        asked for it, then where its pull request was posted, there or in a watched channel. A thread that asked with a
+        asked for it, or where a bug was reported when someone had the whole channel looked through (key); then where its pull request was posted, there or in a watched channel. A thread that asked with a
         list, and does not name the pull request itself, comes last."""
         url, to = (job.get("pr") or {}).get("url"), address if (address.get("channel") or "D")[0] != "D" else {}
         about = lambda m: m.get("user") != self.id and re.search(re.escape(url) + r"(?!\d)", words(m, self.id), re.I)
-        first = (to["channel"], to["thread_ts"], self.thread_of(to["channel"], to["thread_ts"])) if to.get("thread_ts") else None
+        m = re.fullmatch(r"slack-([a-z0-9]+)-(\d+)-(\d+)", key or "")
+        if m:
+            to = {"channel": m.group(1).upper(), "thread_ts": "%s.%s" % m.groups()[1:]}
+        said = self.thread_of(to["channel"], to["thread_ts"]) if to.get("thread_ts") else None
+        first = (to["channel"], to["thread_ts"], said) if said else None
         if first and (not url or any(about(m) for m in first[2])):
             yield first
             first = None
         for channel in dict.fromkeys(([to["channel"]] if to.get("channel") else []) + list(watched())) if url else []:
             cursor = None
             for _ in range(10):  # the latest first
-                page = self.web.conversations_history(channel=channel, oldest="%.6f" % (time.time() - OLD_THREADS), limit=200, cursor=cursor)
+                page = self.reads(self.web.conversations_history, channel=channel, oldest="%.6f" % (time.time() - OLD_THREADS), limit=200, cursor=cursor)
+                if not page:
+                    break
                 m = next((m for m in page["messages"] if about(m)), None)
                 if m:
                     root = m.get("thread_ts") or m["ts"]
-                    yield channel, root, self.thread_of(channel, root)
+                    said = self.thread_of(channel, root)
+                    if said:
+                        yield channel, root, said
                     break
                 cursor = (page.get("response_metadata") or {}).get("next_cursor")
                 if not cursor:
@@ -467,10 +475,22 @@ class Bot:
         if first:
             yield first
 
+    def reads(self, call, **args):
+        """A page of a channel, or None when the bot may not read there any more: then it goes on with the next place."""
+        from slack_sdk.errors import SlackApiError
+        try:
+            return call(**args)
+        except SlackApiError as x:
+            if x.response["error"] not in CLOSED | {"thread_not_found"}:
+                raise
+
     def thread_of(self, channel, root):
+        """The messages of a thread, or None when it cannot be read any more."""
         said, cursor = [], None
         for _ in range(20):
-            page = self.web.conversations_replies(channel=channel, ts=root, limit=200, cursor=cursor)
+            page = self.reads(self.web.conversations_replies, channel=channel, ts=root, limit=200, cursor=cursor)
+            if not page:
+                return None
             said += page["messages"]
             cursor = (page.get("response_metadata") or {}).get("next_cursor")
             if not cursor:
@@ -491,6 +511,8 @@ class Bot:
         found = {}
         for u in dict.fromkeys(list(named) + wrote):
             name = self.person(u)
+            if u in named and u in inside and u not in self.people:
+                raise RuntimeError("Slack did not say who someone is")  # tried again the next time
             if u in inside and u in self.own and (u in named or u != owner()):
                 about = [self.titles.get(u), "decides on the product" + (": " + named[u]["about"] if named[u].get("about") else "") if u in named else None,
                          "began this thread" if said and said[0].get("user") == u else "wrote in this thread" if u in wrote else None]
@@ -509,47 +531,42 @@ class Bot:
         """Ask the product questions of a posted review or a bug report in its thread, each once."""
         if not decisions.people():
             return
-        address = intake.addresses()
+        address, own_ = intake.addresses(), intake.origins()
         for d, job, questions in decisions.to_ask():
-            self.each("ask a product question", lambda _: self.ask_one(d, job, questions, address.get(job.get("source")) or {}), None)
+            self.each("ask a product question", lambda _: self.ask_one(d, job, questions, address.get(job.get("source")) or {}, own_.get(job.get("source"))), None)
 
-    def ask_one(self, d, job, questions, address):
+    def ask_one(self, d, job, questions, address, key):
         from slack_sdk.errors import SlackApiError
-        why, tags = "I found no thread for it in the chat", ""
-        try:
-            for channel, root, said in self.spots(job, address):
-                reads = self.outside(channel)
-                if reads is None:  # Slack cannot say now
-                    return
-                start = decisions.next_number(channel, root)
-                text = decisions.words(job, questions, start)
-                known_ = " ".join([str(job.get("remote"))] + list(repos.paths()) + [words(m, self.id) for m in said if m.get("user") != self.id])
-                if reads:
-                    why = "the bot is not in that channel any more" if reads == "gone" else "another company reads that channel"
-                elif intake.private(text, known_):
-                    why = "it says something about you"
-                elif reviews.SECRET.search(text):
-                    why = "it holds what looks like a key or a password"
-                else:
-                    tags = " ".join("<@%s>" % u for u in self.deciders(channel, said, text))
-                    why = None if tags else "nobody in that channel can be tagged for it"
-                if not why:
-                    break
-        except SlackApiError as x:
-            if x.response["error"] not in CLOSED | {"thread_not_found"}:
-                raise
-            why = "I cannot read the channel of its thread"
+        why, whom = "I found no thread for it in the chat", []
+        for channel, root, said in self.spots(job, address, key):
+            reads = self.outside(channel)
+            if reads is None:  # Slack cannot say now
+                return
+            start = decisions.next_number(channel, root)
+            text = decisions.words(job, questions, start)
+            known_ = " ".join([str(job.get("remote"))] + list(repos.paths()) + [words(m, self.id) for m in said if m.get("user") != self.id])
+            if reads:
+                why = "the bot is not in that channel any more" if reads == "gone" else "another company reads that channel"
+            elif intake.private(text, known_):
+                why = "it says something about you"
+            elif reviews.SECRET.search(text):
+                why = "it holds what looks like a key or a password"
+            else:
+                whom = self.deciders(channel, said, text)
+                why = None if whom else "nobody in that channel can be tagged for it"
+            if not why:
+                break
         if not why:
-            decisions.asked(d, questions, channel, root, "", start)  # noted first, or a hiccup right after it would ask them again
+            decisions.asked(d, questions, channel, root, "", start, whom)  # noted first, or a hiccup right after it would ask them again
             try:
-                sent = self.once.chat_postMessage(channel=channel, thread_ts=root, text=tags + "\n" + safe(text), unfurl_links=False, unfurl_media=False)
+                sent = self.once.chat_postMessage(channel=channel, thread_ts=root, text=" ".join("<@%s>" % u for u in whom) + "\n" + safe(text), unfurl_links=False, unfurl_media=False)
             except SlackApiError as x:  # Slack said no. Without any answer it may be there: find_asked looks
                 decisions.asked(d, questions, None, None, None)
                 if x.response["error"] not in CLOSED:
                     raise
                 why = "the bot cannot write there"
             else:
-                decisions.asked(d, questions, channel, root, sent["ts"], start)
+                decisions.asked(d, questions, channel, root, sent["ts"], start, whom)
                 log.info("asked %d product questions", len(questions))
         if why:  # the owner can ask it themselves, or try again with decisions ask
             decisions.hold(d, questions, why)
@@ -559,11 +576,13 @@ class Bot:
     def find_asked(self, _=None):
         """Questions sent to Slack without an answer from it: look whether they are there. If not, they are asked again."""
         for d, job, questions, at in decisions.unsure():
-            if time.time() - (at.get("at") or 0) < UNSURE:  # it may still arrive
-                continue
-            says = safe(decisions.first(questions[0]["text"]).replace("*", ""))
-            m = next((m for m in self.thread_of(at["channel"], at["thread"]) if m.get("user") == self.id and float(m["ts"]) > at["at"] - 60 and says in (m.get("text") or "")), None)
-            decisions.asked(d, questions, at["channel"] if m else None, at["thread"], m and m["ts"], questions[0].get("no") or 1)
+            if time.time() - (at.get("at") or 0) >= UNSURE:  # before that it may still arrive
+                self.each("find a product question", lambda _: self.find_one(d, job, questions, at), None)
+
+    def find_one(self, d, job, questions, at):
+        says = safe(decisions.first(questions[0]["text"]).replace("*", ""))
+        m = next((m for m in self.thread_of(at["channel"], at["thread"]) or [] if m.get("user") == self.id and float(m["ts"]) > at["at"] - 60 and says in (m.get("text") or "")), None)
+        decisions.asked(d, questions, at["channel"] if m else None, at["thread"], m and m["ts"], questions[0].get("no") or 1, at.get("tagged") or [])
 
     def decided(self, e):
         """A reply where product questions were asked: kept, and what it settles or opens again is said. decisions.bring
@@ -576,7 +595,10 @@ class Bot:
             return on
         if not e.get("reply"):
             link = self.web.chat_getPermalink(channel=e["channel"], message_ts=e["ts"])["permalink"]
-            settled, opened = decisions.answer(e["channel"], e["thread_ts"], {"ts": e["ts"], "who": who, "text": plain(e.get("text"), self.id), "link": link})
+            settled, opened, which = decisions.answer(e["channel"], e["thread_ts"], {"ts": e["ts"], "who": who, "user": e["user"], "text": plain(e.get("text"), self.id), "link": link}, owner())
+            if which:
+                e["reply"] = "Which one do you mean, question %s or %d?" % (", ".join(map(str, which[:-1])), which[-1])
+                return self.say(e, e["reply"])
             if not settled and not opened:
                 return on
             said = ["Noted:"] + ["• " + q["decision"] for q in settled] if settled else []
@@ -584,9 +606,14 @@ class Bot:
             still = {q["no"] for _, _, qs in decisions.heard(e["channel"], e["thread_ts"], e["ts"]) for q in qs if not q.get("decision")} - {q["no"] for q in opened}
             if still:
                 said.append("Still open: " + ", ".join("question %d" % n for n in sorted(still)) + ".")
+            more = {r["kind"] for r in intake.sort(self.message(e))} if on and not e.get("tagged") else set()
+            e["more"] = bool(on and (e.get("tagged") or more & {"review", "status", "question", "bug"}))  # it may ask for something beside the answer
             e["reply"] = "\n".join(said)  # kept, so that a failed post is tried again
             intake.write(os.path.join(self.new, "%s-%s.json" % (e["channel"], e["ts"])), json.dumps(e))
         self.say(e, e["reply"])
+        if e.get("more"):
+            e.pop("reply")
+            return "on"
 
     def each_try(self, full, name, e, do):
         """Do something with a message that was written down; three tries, and then the owner hears of it."""

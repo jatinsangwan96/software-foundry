@@ -135,6 +135,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 ## Writing rules
 
+- `judged` in `job.json` is when the last **approve** began, in seconds. `board.py` sets it; what is decided on the product after it belongs to the next round (`scripts/decisions.py`).
 - Write through the board script, `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/board.py` (write the expanded path: loop.md). It updates `job.json` first, then rebuilds the job's `board.json` entry from it and the files in the job folder, each written whole under `board.lock`, sets `updated`, and prints the transition line.
   - `board.py new <slug> title="…" repo=… type=… …` creates a job: it takes the next id, makes the job folder, writes `job.json` with every field above at its default, adds the board entry, and prints the folder's path.
   - `board.py set <job folder> status=review waiting_on=null --chip 2 verify=PASS security=running --intervene failed-round "<note>" --note "reviewers, round 2"` changes a job. `--chip N` takes `verify`, `builder` and `id` (a review job's posted review) for the round itself, and a reviewer name for its chip; its group ends at the first other key, so job fields can follow it. Values are read as JSON when they parse (`null`, `2`, `{"number": 381, …}`), otherwise as text; a dotted key sets a nested field (`preview.port=4101`). A status change without `--note` clears the board's note.
