@@ -34,6 +34,7 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/listen_slack.py` | The Slack listener: hears, fetches, replies, and calls `autostart.py` to start and report. Tokens only from the Keychain or its own environment, never printed or logged; no one's words in the log. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/reviews.py` | The one place a review is posted from: it checks the draft against the diff and the PR as it is now, and posts only what is written for the author. Also the next round of a review. |
+| `scripts/decisions.py` | Product questions a review or a bug raised: kept, asked in the thread they belong to, and brought back once decided. Knows no chat in particular. |
 | `scripts/locked.py` | The lock on sessions nobody started by hand: Claude Code's sandbox settings, and a hook that carries out a few exact read commands outside it. Anything unknown stays in the sandbox. A new command there needs an attack tried against it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 

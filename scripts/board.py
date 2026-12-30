@@ -38,6 +38,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 
 REVIEWERS = ["security", "code", "ux", "ui"]
@@ -437,6 +438,8 @@ def cmd_set(args):
                 r.setdefault("reviews", {})[k] = v
         if job.get("status") not in PLACED:
             job["place"] = None  # it is not being built any more, so another job may be (places.py)
+        if job.get("status") == "approve" != old:  # what is decided on the product after this, the verdict has not seen
+            job["judged"] = time.time()
         job["updated"] = now()
         write_json(path, job)
         moved = job.get("status") != old

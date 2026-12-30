@@ -2,9 +2,12 @@
 """Post the finished review of a review job, and begin its next round (references/review-jobs.md).
 
   reviews.py posting [on|off]    whether a finished review is posted without asking. Off unless turned on
-  reviews.py post <job folder> [--as COMMENT|REQUEST_CHANGES|APPROVE] [--leave 1,3]
-                                 post it now: the review body and the line comments of decision.md, and
-                                 nothing else in that file. --as and --leave carry the user's own choice
+  reviews.py post <job folder> [--as COMMENT|REQUEST_CHANGES|APPROVE] [--leave 1,3,Q1]
+                                 post it now: the review body, the line comments and the first line of each
+                                 product question of decision.md, and nothing else in that file. --as and
+                                 --leave carry the user's own choice; Q1 leaves out product question 1
+  reviews.py decided <job folder> <number> <what was decided, and by whom>
+                                 note the answer to a product question that was given outside the chat
 
 Without --as, a review is a comment or an approval, never a request for changes, which would block the
 author until someone lifts it. An approval becomes a comment when the pull request's own checks are not
@@ -25,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import decisions  # noqa: E402
 import repos  # noqa: E402
 
 SECRET = re.compile(r"gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeprs]-[\w-]{10,}|xapp-[\w-]{10,}|AKIA[0-9A-Z]{16}|sk-[\w-]{20,}|AIza[\w-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|"
@@ -94,7 +98,7 @@ def draft(job_dir):
     parts = re.split(r"^## (.+?)\s*$", rest, flags=re.M)
     named = [(parts[i].strip().lower(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
     # The body may have headings of its own: it ends where the next part of the file begins.
-    ends, body, lines, now = {"line comments", "dropped", "evidence"}, None, "", None
+    ends, body, lines, now = {"line comments", "product questions", "answered on the pull request", "dropped", "evidence"}, None, "", None
     for name, said in named:
         if name == "review body" or name in ends:
             now = name
@@ -201,7 +205,17 @@ def post_now(job_dir, chosen, leave):
         (here if line in stands(path) else moved).append((path, line, text))
     if moved:
         body += "\n\n**On lines outside this diff**\n\n" + "\n".join("- `%s:%d`: %s" % c for c in moved)
-    if SECRET.search(body + "\n" + "\n".join(t for _, _, t in here)):
+    decisions.found(job_dir)
+    asked = decisions.written(job_dir)
+    questions = [q for q in decisions.fresh(job_dir, n) if "Q%d" % (asked.index(q) + 1) not in leave]
+    decided = decisions.taken(job_dir, n)
+    if decided:
+        body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(q["text"]), q["decision"]) for q in decided)
+    if questions:
+        body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
+            "Whoever decides on the product is asked in the team's chat." if decisions.people() else "Whoever decides on the product, please answer here.",
+            "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
+    if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")
     review = {"commit_id": head, "event": event, "body": body, "comments": [{"path": p, "line": k, "side": "RIGHT", "body": t} for p, k, t in here]}
     at = os.path.join(job_dir, "round-%d" % n)
@@ -212,6 +226,7 @@ def post_now(job_dir, chosen, leave):
     # Posted, but not noted, by a try that was cut off: then it is there already.
     done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() == body.strip()), None)
     done = done or gh(job, "--method", "POST", where, body=review)
+    decisions.note_down(job_dir, n, questions, decided)
     say(job_dir, "status=posted", "waiting_on=other", "wait=Author's turn · #%s" % pr["number"], "--chip", str(n), "id=%s" % done["id"])
     return event, len(here), done.get("html_url") or pr["url"]
 
@@ -231,12 +246,16 @@ def overtaken(job_dir):
     shutil.copyfile(os.path.join(job_dir, "decision.md"), os.path.join(job_dir, "round-%d" % n, "not-posted.md"))
 
 
+def folder_of(job):
+    return os.path.join(board.home(), "jobs", "%s-%s" % (job["id"], job["slug"]))
+
+
 def ask_again(job, by):
     """What to answer when someone asks for another look, and whether a new round is due."""
     now = pull(job)
     if now.get("state") != "open":
         return "That pull request is %s, so there is nothing left to review." % ("merged" if now.get("merged") else "closed"), False
-    if now["head"]["sha"] == job["pr"].get("head"):
+    if now["head"]["sha"] == job["pr"].get("head") and not decisions.ready(folder_of(job)):
         return "There are no new commits since my last review. Push the changes, then ask me again here.", False
     due(job["source"], by)
     return "I will look at the new commits: round %d. It starts by itself when there is room, and I will say so here." % ((job.get("round") or 1) + 1), True
@@ -266,6 +285,10 @@ def main(argv):
                 data["reviews"] = dict(data["reviews"] if isinstance(data.get("reviews"), dict) else {}, post=argv[2] == "on")
         print("on: a finished review is posted without asking" if posting() else "off: a finished review waits for the user's yes")
         return
+    if argv[1:2] == ["decided"] and len(argv) == 5 and argv[3].isdigit() and argv[4].strip():
+        decisions.decide(os.path.expanduser(argv[2]), int(argv[3]), argv[4])
+        print("noted; the next round of the review says it")
+        return
     args, chosen, leave = argv[2:], None, ()
     if argv[1:2] == ["post"] and args:
         folder, args = args[0], args[1:]
@@ -273,8 +296,8 @@ def main(argv):
             a, v = args.pop(0), args.pop(0) if args else ""
             if a == "--as" and v in ("COMMENT", "REQUEST_CHANGES", "APPROVE"):
                 chosen = v
-            elif a == "--leave" and re.fullmatch(r"\d+(,\d+)*", v):
-                leave = {int(x) for x in v.split(",")}
+            elif a == "--leave" and re.fullmatch(r"[Qq]?\d+(,[Qq]?\d+)*", v):
+                leave = {int(x) if x.isdigit() else x.upper() for x in v.split(",")}
             else:
                 sys.exit("reviews.py: not understood: " + a)
         try:

@@ -166,11 +166,14 @@ def tick(sessions):
     if not wait and not rounds:
         return None
     if rounds and not (wait and wait[0]["type"] == "hotfix"):  # someone waits for it, and it is short
-        ref = next(iter(rounds))
-        job = by_ref.get(ref) or {}
-        if job.get("status") != "posted" or starts.again(ref, board.code(job), sessions, (job.get("round") or 1) + 1) != starts.STARTING:
-            reviews.begun(ref)  # one try, as for any other; news tells when it failed
-        return ref
+        for ref in rounds:
+            job = by_ref.get(ref) or {}
+            if job.get("status") != "posted" or starts.again(ref, board.code(job), sessions, (job.get("round") or 1) + 1) != starts.STARTING:
+                reviews.begun(ref)  # one try, as for any other; news tells when it failed
+                return ref
+            # its last session has not ended yet: it keeps its turn, and holds up nobody else
+        if not wait:
+            return None
     ref = wait[0]["ref"]
     starts.start([ref], sessions, auto=True)
     return ref

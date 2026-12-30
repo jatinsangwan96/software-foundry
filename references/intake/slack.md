@@ -17,6 +17,7 @@
 | `tokens` | asks for the two tokens, in the user's own terminal |
 | `owner <name or member ID>` | who gets a direct message when a job that started by itself waits |
 | `watch <#channel>`, `watch off <#channel>`, `watch` | the channels where tagging the owner asks for a review; alone, lists them. |
+| `decisions <name>[: what they decide]…`, `decisions off`, `decisions` | who can decide on the product. A question that a review or a bug raises is asked in its own thread, and one or two of them, or of the people there, are tagged (review-jobs.md § Product questions). Only someone who is in that channel can be tagged. Questions from before it was set, and those that could not be asked, are only listed; `decisions ask <job code>` asks them |
 | `hello`, `hello off` | the words, on standard input, it introduces itself with once in each channel it is added to; never in one shared with another company |
 | `start`, `stop` | keeps it running from login on (launchd), or stops it |
 | `status` | whether it is connected, what waits, which repo hears which channels |
