@@ -91,6 +91,8 @@ Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/parts.py check "<job folder>"` a
 ## Question (`job.json` kind `question`)
 Nothing will be built. Answer in `spec.md`: the header with `Version: none (question)`, `Branch: none`, no `Size:`, `UI changes: no`, then `## Answer` (the conclusion first, in two or three sentences), `## Evidence` (each fact with the file, command or page it came from, and what could not be confirmed) and `## What follows` (each thing worth doing, one line each, ready for the backlog; or "nothing"). Leave out the other sections.
 
+When `request.md` says the question was asked in a chat, `## Answer` may be posted there word for word, for whoever asked: at most 1,500 characters, plain words, the direct answer first and then the steps or commands they need. Read the whole thread first, answer the question as it stands at its end, and say in the text itself what you could not confirm. No keys, no paths of this machine, nothing about the person who runs foundry; what only they should know goes under `## For you only`.
+
 ## Design (`job.json` kind `design`)
 Nothing will be built; what the user asked to see is the result. `spec.md` has the header with `Version: none (design)`, `Branch: none`, no `Size:`, and `UI changes: yes` when a screen is to be drawn, then `## Problem`, `## Asked for` (each screen, state, plan or document to deliver, as a checklist the user can tick at the stop) and `## Scope`. A plan or document that was asked for is written here in full, under its own heading. Leave out Tests and Decision points.
 

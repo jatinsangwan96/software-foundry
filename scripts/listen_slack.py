@@ -187,7 +187,7 @@ class Bot:
         self.web.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
         me = self.web.auth_test()
         self.id, self.name, self.team, self.bot_id = me["user_id"], me["user"], me["team_id"], me.get("bot_id")
-        self.people, self.places, self.own, self.inside = {}, {}, set(), {self.id}
+        self.people, self.places, self.shared, self.own, self.inside = {}, {}, {}, set(), {self.id}
         self.new, self.work = path("inbox", "new"), queue.Queue()
         os.makedirs(self.new, mode=0o700, exist_ok=True)
 
@@ -256,6 +256,7 @@ class Bot:
     def place(self, channel):
         if channel not in self.places:
             c = self.web.conversations_info(channel=channel)["channel"]
+            self.shared[channel] = bool(c.get("is_ext_shared") or c.get("is_pending_ext_shared"))
             self.places[channel] = None if c.get("is_im") or c.get("is_mpim") else "#" + c["name"]
         return self.places[channel]
 
@@ -283,7 +284,7 @@ class Bot:
     def message(self, e):
         root = e.get("thread_ts") or e["ts"]
         key = "slack-%s-%s" % (e["channel"].lower(), root.replace(".", "-"))
-        before = []
+        before, pictures = [], []
         if e.get("thread_ts"):
             try:
                 said, cursor = [], None
@@ -294,6 +295,7 @@ class Bot:
                     if not cursor:
                         break
                 said = said[:1] + said[1:][-TALK:]
+                pictures = [p for m in said if m["ts"] != e["ts"] and m.get("files") for p in self.pictures(dict(m, channel=e["channel"]), key)][:10]
                 before = [{"who": self.person(m["user"]) if m.get("user") else "a bot", "text": plain(m.get("text"), self.id)}
                           for m in said if m["ts"] != e["ts"] and m.get("user") != self.id]
             except Exception:
@@ -306,9 +308,9 @@ class Bot:
         asker, who = e.get("ask") or e["user"], self.person(e["user"])
         self.person(asker)
         to = {"user": e["ask"]} if e.get("ask") else {"channel": e["channel"], "thread_ts": None if e.get("channel_type") == "im" and not e.get("thread_ts") else root}
-        return {"runs": asker == owner(), "history": lambda: self.lately(e["channel"]), "pictures": self.pictures,
+        return {"runs": asker == owner(), "master": self.person(owner()) if owner() else "", "history": lambda: self.lately(e["channel"]), "pictures": self.pictures,
                 "link_of": lambda t: self.web.chat_getPermalink(channel=e["channel"], message_ts=t["ts"])["permalink"], "own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
-                "who": who, "link": link, "files": self.pictures(e, key)}
+                "who": who, "link": link, "files": pictures + self.pictures(e, key), "shared": self.shared.get(e["channel"], True) if channel else False}
 
     def lately(self, channel):
         """The threads written in in a channel in the last days (intake.py says in what form)."""
@@ -412,6 +414,7 @@ class Bot:
         from slack_sdk.errors import SlackApiError
         try:
             to = self.web.conversations_open(users=address["user"])["channel"]["id"] if address.get("user") else address["channel"]
+            text = re.sub(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)", r"\1 (\2)", text)
             text = re.sub(r"\*\*(\S(?:[^*\n]*\S)?)\*\*", r"*\1*", text)  # bold, as Slack writes it
             self.web.chat_postMessage(channel=to, thread_ts=address.get("thread_ts"), text=safe(text), unfurl_links=False, unfurl_media=False)
         except SlackApiError as x:
@@ -428,9 +431,12 @@ class Bot:
             boss = owner()
             if who == "owner" and not boss:
                 continue  # told once there is one; status says that it is missing
+            answer = key == "answer"
             autostart.told(ref, key)
             try:
-                self.tell({"user": boss} if who == "owner" else address[ref], text if who == "owner" else intake.fit(text, ref))
+                there = self.tell({"user": boss} if who == "owner" else address[ref], text if who == "owner" or answer else intake.fit(text, ref))
+                if answer:
+                    autostart.answered(ref, there)
             except Exception as x:  # said the next time; the others, and what may start, do not wait for it
                 log.warning("a report could not be posted: %s", type(x).__name__)
                 autostart.untold(ref, key)
