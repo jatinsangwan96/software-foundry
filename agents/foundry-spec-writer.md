@@ -50,6 +50,14 @@ Out: <explicitly not done>
 | # | Answer | Source (rule file / config / default) |
 ```
 
+## Bug (`job.json` kind `bug`)
+The spec is also the report the user reads before anything is built, so replace `## Problem` with these three, first and in plain words:
+- `## What is wrong`: what happens, for whom, and what should happen instead.
+- `## Cause`: why, with each file and line. Say how sure it is: **shown** (tried, or it follows from the code), or **likely**, with what would settle it. Never present a guess as the cause.
+- `## Proposed fix`: what would change, what else it touches, and any other way that was weighed.
+
+When no cause is found, say what was ruled out and what is needed to go on, and put it in Unknowns.
+
 ## Rules
 - Every criterion must be checkable, with no "works well" or "is fast". Five to eight criteria is typical, and a hotfix often needs only two or three.
 - Keep the approach to what the request needs, with no extras. Prefer the repo's existing patterns over new ones.

@@ -13,7 +13,9 @@
 | `manifest <name>` | prints the app's manifest |
 | `setup` | installs Slack's library in `~/.claude/foundry/slack-venv`, at a pinned version |
 | `tokens` | asks for the two tokens, in the user's own terminal |
+| `owner <name or member ID>` | who gets a direct message when a job that started by itself waits |
+| `hello`, `hello off` | the words, on standard input, it introduces itself with once in each channel it is added to; never in one shared with another company |
 | `start`, `stop` | keeps it running from login on (launchd), or stops it |
 | `status` | whether it is connected, what waits, which repo hears which channels |
 
-After an update of foundry, run `start` again: it runs the version it was started from. It runs with the terminal's `CLAUDE_CONFIG_DIR` and proxy settings, but with no key or token from the environment: Claude must be signed in, and the Slack tokens in the Keychain. The log is `~/.claude/foundry/listen-slack.log`; it holds no words and no tokens.
+After an update of foundry, run `start` again: it runs the version it was started from. It runs with the terminal's `CLAUDE_CONFIG_DIR` and proxy settings, but with no key or token from the environment: Claude must be signed in, and the Slack tokens in the Keychain. Sessions it starts are locked (`../locked.md`). The log is `~/.claude/foundry/listen-slack.log`; it holds no words and no tokens.

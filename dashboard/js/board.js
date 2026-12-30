@@ -19,7 +19,7 @@ function line(p, j) {
 }
 function card(j) {
   const real = j.repo ? j.parts : j.parts.filter(p => p.id !== j.id), n = j.parts.length, fin = real.filter(over).length, y = j.calls.length, one = j.parts[0];
-  const ask = p => `<p class="m">${esc((n > 1 ? place(p) + ": " : "") + (p.wait || doing(p)))}</p>${attach(p) ? `<code class="att">${esc(attach(p))}</code>` : ""}`;
+  const ask = p => `<p class="m">${esc((n > 1 ? place(p) + ": " : "") + (p.wait || doing(p)))}</p><code class="att">${esc(attach(p) || "/foundry:status " + code(p))}</code>`;
   const say = n > 1 ? (j.going.length ? `${fin} of ${real.length} parts finished` : `All ${real.length} parts finished`) : !over(one) && !one.waiting_on && one.wait || "";
   return `<article class="card kind-${kindOf(j)}${y ? " k-you" : ""}${j.calls.some(p => p.status === "escalated") ? " s-escalated" : ""} s-${esc(j.status)}">
     <div class="no2"><span class="bx">${esc(code(j))}</span><span class="kd">${KIND[kindOf(j)][1]}${j.type === "hotfix" ? ", urgent" : ""}</span><span class="ag" title="Since the last change">${age(j)}</span></div>
@@ -137,7 +137,7 @@ function reader() {
   part = p.id;
   $("#rtitle").textContent = nameOf(j);
   $("#rcode").textContent = `${code(j)}, ${KIND[kindOf(j)][1].toLowerCase()}`;
-  $("#rses").textContent = attach(p);
+  $("#rses").textContent = attach(p) || (p.waiting_on === "you" && !over(p) ? "/foundry:status " + code(p) : "");
   const heads = steps(p).map(s => s.n), url = rec.id === p.id && /^https:\/\//.test(rec.pr?.url || "") ? rec.pr.url : "";
   $("#rgrid").innerHTML = `<div class="th">Part</div>${heads.map(h => `<div class="th">${h}</div>`).join("")}` + j.parts.map(x => `<div ${hue(x.repo)}><button type="button" class="rp" data-part="${esc(x.id)}" aria-pressed="${x === p}">${esc(place(x))}${j.parts.length > 1 && x !== j.parts[0] ? `<small>${esc(nameOf(x))}</small>` : ""}</button></div>` + steps(x).map(s => `<div class="cell ${s.cur ? "cur" : s.w ? "" : "none"}"><p>${esc(s.w || blank(x))}</p></div>`).join("")).join("");
   $("#rgrid").style.setProperty("--n", heads.length);

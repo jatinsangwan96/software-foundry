@@ -20,6 +20,7 @@ function end(d) {
   if (d.status === "closed") return `<div class="st"><b>Closed</b><small>${esc(d.error)}</small></div>`;
   if (d.status === "taken") return `<div class="st"><b>Taken</b><small>A session took it but has made no job yet. If none is running it:</small><code>/foundry:next ${esc(d.ref)}</code>${attach}</div>`;
   if (d.status === "failed") return `<div class="st bad"><b>Did not start</b><small>${esc(d.error)} <button type="button" data-go="${esc(d.ref)}">Try again</button></small>${attach}</div>`;
+  if (d.auto) return `<div class="st"><b>Starts by itself</b><small>when there is room. <button type="button" data-go="${esc(d.ref)}">Start it now</button></small></div>`;
   return `<button type="button" class="go" data-go="${esc(d.ref)}">Start the job</button>`;
 }
 const TAG = {hotfix: ["hot", "Hotfix"], review: ["", "Review"]};

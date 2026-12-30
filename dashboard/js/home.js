@@ -9,7 +9,7 @@ const OPTIONS = {
   new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "add it to the backlog instead of starting"]],
   next: [["ref", "one exact request, by the code in its {ref:…}"], ["repo", "the next request for that repo"]],
   board: [["stop", "stop serving these pages"]],
-  listen: [["setup", "make the bot and connect it, step by step"], ["start", "listen in the background, from login on"], ["stop", "stop listening"], ["status", "whether it is connected, and what waits"]],
+  listen: [["setup", "make the bot and connect it, step by step"], ["start", "listen in the background, from login on"], ["stop", "stop listening"], ["status", "whether it is connected, and what waits"], ["auto on", "let requests from the chat start by themselves"], ["auto off", "stop that"], ["hello", "write how the bot introduces itself in a new channel"]],
   init: [["--refresh", "check an existing setup again and keep your choices"]],
 };
 const OPEN = {board: "/board", metrics: "/metrics"};
@@ -37,9 +37,10 @@ function commands(list) {
 function live([board, backlog, sessions, repos]) {
   const jobs = wholeJobs(board?.jobs || []).filter(j => j.going.length), you = jobs.flatMap(j => j.calls.map(p => ({j, p})));
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
+  const auto = backlog?.auto;
   $("#calls").hidden = !you.length;
   $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
-  $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together."], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
+  $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together." + (auto ? ` Requests from the chat start by themselves: ${auto.today} of ${auto.a_day} in the last 24 hours${auto.working ? `, ${auto.working} at work now` : ""}${auto.queued ? `, ${auto.queued} waiting for room` : ""}.` : "")], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
     .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;
   const known = new Set((repos || []).map(r => r.name)); /* a request may name a repo foundry has never seen */

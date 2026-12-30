@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""The lock on a session that nobody started by hand (references/locked.md).
+
+  locked.py hook <ref>    Claude Code runs this before every tool call of such a session, and instead of
+                          every question it would ask: nobody is there to answer one
+
+Claude Code's own settings do the locking: commands run in the system's sandbox, with no network, no
+reading outside the repos and foundry's folders, and no writing but in the session's own folder; the
+file tools have the same limits; anything not allowed is refused instead of asked.
+
+What a report needs from outside the sandbox goes through this hook, which runs outside it. It carries
+out a few exact commands itself, without a shell, and gives the session the output to print. A command
+it does not know is left to the sandbox, where it can do no harm. So a mistake here fails closed.
+"""
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import board  # noqa: E402
+import repos  # noqa: E402
+
+ROOT = os.path.dirname(HERE)
+TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent", "Skill", "WebSearch"]
+SECRET = [".env", ".env.*", ".envrc", ".npmrc", ".yarnrc.yml", ".netrc", "*.pem", "*.key", "*.p12", "*credentials*.json", "*service-account*.json"]
+# As far as such a session may take a job. Everything after these needs the user.
+STATUSES = {"intake", "research", "spec", "design", "plan", "verify", "review", "approve", "post-review", "escalated"}
+NEW = {"kind", "name", "title", "repo", "repo_path", "remote", "type", "base", "research", "tag", "source"}
+SET = {"status", "waiting_on", "wait", "base", "branch", "version", "pr", "pr.head", "pr.author", "pr.draft", "round", "rounds", "run_code", "worktree", "skills_used",
+       "tag", "research", "name", "title", "kind", "rework_rounds", "verify", "security", "code", "ux", "ui", "compat", "data"}
+HIDDEN = re.compile(r"^git_config_|key|token|secret|passw|credential|private|auth|_dsn$|_uri$|database_url|mongo|redis", re.I)   # variables no command gets
+STARTUP = (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bashrc", ".bash_profile", ".profile")
+WORD = r"[\w][\w./-]*"
+
+
+class No(Exception):
+    """Why a command is refused. Claude reads it."""
+
+
+def home(*parts):
+    return os.path.realpath(os.path.join(board.home(), *parts))
+
+
+def folder(ref):
+    return home("locked", ref)
+
+
+def hidden():
+    """Names of variables that may hold a secret: those here now, and those the user's shell sets."""
+    names = set(os.environ)
+    for f in STARTUP:
+        try:
+            with open(os.path.expanduser("~/" + f), encoding="utf-8", errors="replace") as r:
+                names.update(re.findall(r"(?:^|[\s;&])(?:export|typeset -x|declare -x)\s+([A-Za-z_]\w*)", r.read()))
+        except OSError:
+            continue
+    return sorted(n for n in names if HIDDEN.search(n) and re.fullmatch(r"[A-Za-z_]\w*", n))
+
+
+def temp(ref):
+    """A temporary folder for this session alone: the usual one is shared by every Claude session here."""
+    return "/private/tmp/foundry-" + hashlib.sha256((board.home() + ref).encode()).hexdigest()[:10] if sys.platform == "darwin" else os.path.join(folder(ref), "tmp")
+
+
+def settings(ref):
+    """What Claude Code enforces on the session of this request."""
+    rule = lambda tool, path: "%s(/%s/**)" % (tool, path)
+    own, jobs = folder(ref), home("jobs")
+    known = sorted({os.path.realpath(p) for p in repos.paths().values()})
+    readable = known + [jobs, home("inbox"), home("repos"), home("lessons"), home("worktrees"), ROOT]
+    fixed = [p for p in readable if p != jobs]
+    shared = [p for p in {"/tmp/claude-%d" % os.getuid(), "/private/tmp/claude-%d" % os.getuid()}]
+    # Foundry's own files, beside the folders it may read.
+    rest = [home(n) for n in ("settings.json", "sessions.json", "told.json", "repos.json", "backlog.md", "board.json", "listen-slack.json", "listen-slack.log", "slack-venv")]
+    hook = "%s %s hook %s" % (shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__)), ref)
+    return {
+        "env": {"CLAUDE_CODE_TMPDIR": temp(ref), "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"},
+        "permissions": {
+            "defaultMode": "dontAsk",
+            "additionalDirectories": readable,
+            "blockReadsOutsideWorkingDirectories": True,
+            "blockWritesOutsideWorkingDirectories": True,
+            "allow": ["Agent", "Skill", "WebSearch", rule("Edit", own), rule("Edit", jobs)],
+            "deny": ["AskUserQuestion", "WebFetch", "mcp__*"] + [rule("Edit", p) for p in fixed] + ["Read(//**/%s)" % s for s in SECRET],
+        },
+        "sandbox": {
+            "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
+            "network": {"strictAllowlist": True, "allowedDomains": []},
+            "filesystem": {"denyWrite": readable + rest + shared, "denyRead": rest + shared},
+            "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in hidden()]},
+        },
+        "hooks": {event: [{"matcher": "*", "hooks": [{"type": "command", "command": hook, "timeout": 120, "onFailure": "block"}]}] for event in ("PreToolUse", "PermissionRequest")},
+    }
+
+
+def prepare(ref):
+    """(folder to start in, options for claude) of a locked session."""
+    own = folder(ref)
+    for d in os.listdir(home("locked")) if os.path.isdir(home("locked")) else []:  # what old ones left
+        if os.path.getmtime(home("locked", d)) < time.time() - 30 * 24 * 3600:
+            shutil.rmtree(home("locked", d), ignore_errors=True)
+    for d in (temp(ref), own, home("jobs"), home("inbox"), home("repos"), home("lessons"), home("worktrees")):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    f = os.path.join(own, "lock.json")
+    with open(f, "w", encoding="utf-8") as w:
+        json.dump(settings(ref), w, indent=2)
+    return own, ["--settings", f, "--tools", ",".join(TOOLS), "--strict-mcp-config", "--permission-mode", "dontAsk", "--append-system-prompt",
+                 "This session is locked: nobody is watching it, and it only prepares. Before anything else read %s and follow it; where it differs from "
+                 "another instruction of foundry, it wins." % os.path.join(ROOT, "references", "locked.md")]
+
+
+# ---- what the hook carries out ----
+
+def own_job(ref):
+    return next(((os.path.realpath(d), j) for d, j in board.every_job(board.home()) if j.get("source") == ref), (None, None))
+
+
+def inside(path, root):
+    path = os.path.realpath(os.path.expanduser(path))
+    return path == root or path.startswith(root + os.sep)
+
+
+def fields(args, allowed, what):
+    for a in args:
+        k, eq, _ = a.partition("=")
+        if not eq or k not in allowed:
+            raise No("a locked session may not give %s %r" % (what, k))
+    return dict(a.split("=", 1) for a in args)
+
+
+def the_board(args, text, ref):
+    d, job = own_job(ref)
+    if args[:1] == ["find"] and len(args) == 2:
+        return args
+    if args[:1] == ["new"] and len(args) > 1 and not args[1].startswith("-"):
+        if job:
+            raise No("this request already has its job: " + d)
+        flat = [a for a in args[2:] if a != "--text"]
+        given = fields(flat, NEW, "a new job")
+        extra = fields([x for x in (text or "").splitlines() if x.strip()], {"name", "title"}, "a new job") if text else {}
+        repo, known = given.get("repo"), repos.paths()
+        if set(given) & set(extra):
+            raise No("give each field once")
+        if repo and (repo not in known or os.path.realpath(given.get("repo_path", "")) != os.path.realpath(known[repo])):
+            raise No("repo and repo_path must be one of repos.py list")
+        if not repo and (given.get("repo_path") or given.get("remote")):
+            raise No("without a repo there is no repo_path or remote")
+        if given.get("source") != ref:
+            raise No("source must be " + ref)
+        return args
+    if args[:1] == ["set"] and len(args) > 2:
+        if not d or not inside(args[1], d) or os.path.realpath(args[1]) != d:
+            raise No("only the job of this request can be changed" + (": " + d if d else "; create it first"))
+        rest, plain = list(args[2:]), []
+        while rest:
+            a = rest.pop(0)
+            if a == "--chip" and rest and rest[0].isdigit():
+                rest.pop(0)
+            elif a == "--note" and rest:
+                rest.pop(0)
+            elif a.startswith("--"):
+                raise No("board.py set takes only --chip and --note here")
+            else:
+                plain.append(a)
+        given = fields(plain, SET, "a job")
+        if given.get("status", "plan") not in STATUSES:
+            raise No("a locked session stops at the plan, or at a review's post-review. Set waiting_on=you there and finish; the user goes on from it")
+        if given.get("run_code", "false") != "false":
+            raise No("a locked session never runs a project's code: run_code=false")
+        if "worktree" in given and os.path.realpath(os.path.expanduser(given["worktree"])) != tree(d):
+            raise No("the worktree of this job is " + tree(d))
+        return args
+    raise No("a locked session may use board.py new, set and find only")
+
+
+def the_backlog(args, _, ref):
+    if args == ["take", "--ref", ref] or args[:1] == ["list"] or (args[:1] in (["link"], ["release"], ["close"]) and args[1:2] == [ref]):
+        return args
+    raise No("a locked session may take, link, release and close its own request only: " + ref)
+
+
+def tree(job_dir):
+    return home("worktrees", os.path.basename(job_dir))
+
+
+def the_git(args, ref):
+    known = {os.path.realpath(p) for p in repos.paths().values()}
+    if len(args) < 3 or args[0] != "-C" or os.path.realpath(os.path.expanduser(args[1])) not in known:
+        raise No("write it as git -C <repo_path of a known repo> …")
+    repo, do = os.path.realpath(os.path.expanduser(args[1])), [a for a in args[2:] if a not in ("-q", "--quiet")]
+    d, _ = own_job(ref)
+    safe = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", repo]   # no program of the repo's runs
+    if do[:2] == ["fetch", "origin"] and all(re.fullmatch(WORD, a) for a in do[2:]):
+        return safe + ["fetch", "--no-recurse-submodules", "--no-auto-maintenance"] + do[1:]
+    if do[:2] == ["worktree", "add"] and d and len(do) == 5 and do[2] == "--detach" and os.path.realpath(os.path.expanduser(do[3])) == tree(d) and re.fullmatch(WORD, do[4]):
+        return safe + ["worktree", "add", "--detach", tree(d), do[4]]
+    if do[:2] == ["worktree", "remove"] and d and [os.path.realpath(os.path.expanduser(a)) for a in do[2:] if a != "--force"] == [tree(d)]:
+        return safe + ["worktree", "remove", "--force", tree(d)]
+    raise No("outside the sandbox git may only fetch from origin, and add (--detach) or remove this job's worktree" + (": " + tree(d) if d else ""))
+
+
+def the_gh(args, _=None):
+    flags = {"--json", "--jq", "-q", "--repo", "-R", "--comments", "--name-only", "--patch", "--paginate", "--limit", "-L", "--state", "-s", "--search", "-S", "--hostname", "--required"}
+    if args == ["auth", "status"]:
+        return args
+    if args[:1] == ["api"]:
+        rest, path = args[1:], None
+        while rest:
+            a = rest.pop(0)
+            if a in ("--jq", "-q") and rest:
+                rest.pop(0)
+            elif a != "--paginate":
+                if path or not re.fullmatch(r"/?(repos/[\w./?=&%-]+|user)", a) or ".." in a:
+                    raise No("gh api may only read: gh api repos/… with --jq and --paginate")
+                path = a
+        if path:
+            return args
+    elif args[:2] in (["pr", "view"], ["pr", "diff"], ["pr", "checks"], ["pr", "list"], ["issue", "view"], ["issue", "list"], ["repo", "view"]):
+        if all(a.split("=")[0] in flags for a in args[2:] if a.startswith("-")):
+            return args
+    raise No("a locked session may only read GitHub: gh pr view, diff, checks and list, gh issue view and list, gh repo view, gh auth status, gh api repos/…")
+
+
+def the_mkdir(args, ref):
+    d, _ = own_job(ref)
+    paths = [a for a in args if a != "-p"]
+    if d and paths and all(inside(p, d) for p in paths):
+        return ["mkdir", "-p"] + paths
+    return None
+
+
+def account(ref):
+    """The token of the account a repo's settings name, for gh alone."""
+    _, job = own_job(ref)
+    path = repos.paths().get((job or {}).get("repo") or "")
+    who = path and repos.read(os.path.join(path, ".claude", "foundry", "config.json")).get("account")
+    if not isinstance(who, str) or not who:
+        return {}
+    p = subprocess.run(["gh", "auth", "token", "-u", who], capture_output=True, text=True)
+    return {"GH_TOKEN": p.stdout.strip()} if p.returncode == 0 else {}
+
+
+def plan(words, text, ref):
+    """The exact command to carry out for one command of the session; None when it is not one of ours."""
+    if not words:
+        return None
+    name, args = os.path.basename(words[0]), words[1:]
+    if re.fullmatch(r"python3?(\.\d+)?", name) and args and os.path.realpath(os.path.expanduser(args[0])).startswith(os.path.realpath(HERE) + os.sep):
+        script = os.path.basename(args[0])
+        if args[1:] == ["--help"] and script in ("board.py", "backlog.py", "repos.py", "parts.py"):
+            return [sys.executable, os.path.join(HERE, script), "--help"]
+        do = {"board.py": the_board, "backlog.py": the_backlog}.get(script)
+        if do:
+            return [sys.executable, os.path.join(HERE, script)] + do(args[1:], text, ref)
+        if script == "repos.py" and args[1:] == ["list"]:
+            return [sys.executable, os.path.join(HERE, script), "list"]
+        d, _ = own_job(ref)
+        if script == "parts.py" and len(args) == 3 and args[1] == "check" and d and os.path.realpath(args[2]) == d:
+            return [sys.executable, os.path.join(HERE, script), "check", d]
+        raise No("a locked session may not run " + script + " that way")
+    if text is not None:
+        return None
+    if name == "gh":
+        return ["gh"] + the_gh(args)
+    if name == "git" and ("fetch" in args or "worktree" in args and ("add" in args or "remove" in args)):
+        return the_git(args, ref)
+    if name == "mkdir":
+        return the_mkdir(args, ref)
+    return None
+
+
+def split(command):
+    """[(words, heredoc text)] of commands joined with &&; None when a shell would do more than run them."""
+    text, m = None, re.fullmatch(r"([^\n]*?)\s*<<\s*'(\w+)'\s*\n(.*?)\n?\2\s*", command, re.S)
+    if m:
+        command, text = m.group(1), m.group(3)
+    command = command.replace("\\\n", " ").strip()
+    if "\n" in command:
+        return None
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    try:
+        words = list(lex)
+    except ValueError:
+        return None
+    # What a shell would still expand, looked for outside single quotes.
+    bare = re.sub(r"'[^']*'", "", command)
+    if re.search(r"[$`]", bare) or re.search(r"(?<!&)&(?!&)|[;|<>()]", re.sub(r'"[^"]*"', "", bare)):
+        return None
+    out, now = [], []
+    for w in words:
+        if w == "&&":
+            out.append(now)
+            now = []
+        else:
+            now.append(w)
+    out.append(now)
+    return [(ws, text if n == len(out) - 1 else None) for n, ws in enumerate(out)]
+
+
+OURS = re.compile(r"\bgh\s+(pr|issue|repo|api|auth|run|workflow|release)\b|\bgit\b[^\n;|&]*\b(fetch|pull|push|clone|commit|worktree\s+(add|remove))\b|/scripts/\w+\.py\b")
+
+
+def bash(command, ref):
+    """What to run in place of a command; None leaves it to the sandbox."""
+    parts = split(command)
+    try:
+        todo = parts and [plan(words, text, ref) for words, text in parts]
+    except No as x:
+        raise No("%s. (references/locked.md says what a locked session can do.)" % x)
+    if not todo or not all(todo):
+        if OURS.search(command):
+            raise No("this needs to leave the sandbox, which only a few exact commands may. Run it by itself, with no pipe, redirect, variable or other command around it, "
+                     "and with full paths written out; it is then carried out for you. (references/locked.md)")
+        return None
+    code, said = 0, ""
+    for argv, (_, text) in zip(todo, parts):
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GH_PAGER="cat", NO_COLOR="1")
+        if argv[0] == "gh":
+            env.update(account(ref))
+        try:
+            p = subprocess.run(argv, input=text, stdin=None if text is not None else subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=100, env=env, cwd=folder(ref))
+        except (OSError, subprocess.TimeoutExpired) as x:
+            code, said = 1, said + "%s did not finish: %s\n" % (argv[0], type(x).__name__)
+            break
+        code, said = p.returncode, said + p.stdout + p.stderr
+        if code:
+            break
+    fd, out = tempfile.mkstemp(dir=folder(ref), prefix="out-", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(said)
+    return "cat %s; exit %d" % (shlex.quote(out), code)
+
+
+def check(tool, given, ref):
+    """The changed input of a tool call, or None. Raises No."""
+    if tool not in TOOLS + ["SubagentHandback", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TodoWrite", "ToolSearch", "StructuredOutput"]:
+        raise No("a locked session has no " + tool)
+    if tool == "Agent" and given.get("isolation"):
+        raise No("agents of a locked session work in the same place as it: leave out isolation")
+    if tool in ("Write", "Edit"):
+        path, (d, _) = given.get("file_path") or "", own_job(ref)
+        if inside(path, folder(ref)) and os.path.basename(path) != "lock.json":
+            return None
+        if d and inside(path, d) and os.path.basename(path) != "job.json":
+            return None
+        raise No("a locked session writes only in its own job folder" + (": " + d if d else ", which board.py new makes") + "; job.json changes through board.py")
+    if tool == "Bash":
+        command = bash(given.get("command") or "", ref) or given.get("command") or ""
+        names = [n for n in hidden() if n in os.environ]
+        return dict(given, command=("unset %s; " % " ".join(names) if names else "") + command)
+    return None
+
+
+def answer(tool, given, ref):
+    """What to say to a question Claude Code would ask. It asks before any write under ~/.claude, where the
+    job folders are. A command stays in the sandbox whatever is said here, so only other tools are weighed."""
+    try:
+        if tool != "Bash":
+            if tool not in ("Write", "Edit"):
+                raise No("a locked session cannot ask for this")
+            check(tool, given, ref)
+        return {"behavior": "allow"}
+    except No as x:
+        return {"behavior": "deny", "message": str(x)}
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] != "hook" or not re.fullmatch(r"[a-z][a-z0-9-]{2,63}", argv[2]):
+        print(__doc__.strip())
+        sys.exit(0 if argv[1:] in ([], ["-h"], ["--help"]) else 2)
+    out = {"hookEventName": "PreToolUse"}
+    try:
+        call = json.load(sys.stdin)
+        if call.get("hook_event_name") == "PermissionRequest":
+            out = {"hookEventName": "PermissionRequest", "decision": answer(call["tool_name"], call.get("tool_input") or {}, argv[2])}
+            print(json.dumps({"hookSpecificOutput": out}))
+            return
+        new = check(call["tool_name"], call.get("tool_input") or {}, argv[2])
+        if new:
+            out.update(permissionDecision="allow", updatedInput=new)
+    except No as x:
+        out.update(permissionDecision="deny", permissionDecisionReason=str(x))
+    except Exception as x:
+        out.update(permissionDecision="deny", permissionDecisionReason="the lock could not check this: " + type(x).__name__)
+    if len(out) > 1:
+        print(json.dumps({"hookSpecificOutput": out}))
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -10,14 +10,18 @@
   board.pid                      process ID of the page server, so /foundry:board stop ends only that process
   serve.lock                     held while the page server is started or stopped
   repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
-  sessions.json                  {backlog ref: the Claude session started for it}, written by scripts/serve.py
+  sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
+  locked/<ref>/                  the folder of a locked session, with the settings that lock it, written by scripts/locked.py
   inbox/new/                     messages a listener has written down and not finished with
+  slack-channels.json            the channels the bot has introduced itself in
   listen-slack.json, .log        the Slack listener's state and log; slack-venv/ holds Slack's library
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   parts.lock                     held by scripts/parts.py while it creates or starts parts
-  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once
+  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once; "auto" (what may start by itself) and
+                                 "slack" (whom to tell) are written by scripts/autostart.py and listen_slack.py
+  told.json                      what was already said in the chat about each request, written by scripts/autostart.py
   local/                         the running local set, its logs and links, written only by scripts/local.py; never served
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons

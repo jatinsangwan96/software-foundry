@@ -1,0 +1,35 @@
+# A locked session
+
+A request that started by itself (`intake/chat.md` § Starting by itself) runs in a locked session. It reads and prepares; it changes nothing outside its job folder. Nobody is watching, and nobody can unlock it: the user's yes opens a new, ordinary session. The lock is enforced by Claude Code and the system (`scripts/locked.py`), so what it refuses stays refused: do not look for a way around, do what this page says instead.
+
+## How far each kind goes
+
+| Kind | Ends with | Status |
+|---|---|---|
+| `feature` | the plan, and the mockup when the screen changes | `plan` |
+| `bug` | the report: what is wrong, the cause, the fix, before anything is built | `plan` |
+| `upkeep` | the plan | `plan` |
+| `design`, `question` | the finished document, mockup or answer | `plan` |
+| `review` | the finished review with its verdict and comments, not posted | `post-review` |
+
+At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: `/foundry:status <code>`, run by the user, takes it from there.
+
+## What is different
+
+- **Ask nothing.** There is no AskUserQuestion. Take the kind and the name that fit best, and write in `spec.md` under `Unknowns:` what the user should settle. When only the user can fix what is missing (a sign-in, a config), and there is no job yet, `backlog.py release <ref>` and end with the reason; with a job, set `waiting_on=you` and `wait` to the reason.
+- **Never run a project's code:** no install, build, test, server or script of a repo. A review job always has `run_code=false`. A bug is explained by reading; say in the report what was not tried.
+- **No branch, commit or push**, and no worktree but the detached one of a review job.
+- **No web pages and no browser.** Web search works. A mockup is written, not opened: say so in `design.md`.
+- **Write files with the Write tool**, only in the job folder. The request's pictures are read where they are.
+- **Skills** of `config.skills` that ask questions, run code or need a browser are skipped.
+
+## Commands
+
+Most commands run in a sandbox: they read the repos and the job folders, and reach no network. These few are carried out for you outside it. Write each by itself, with full paths and no pipe, redirect or variable (joining them with `&&` is fine; `board.py new --text` takes its quoted heredoc):
+
+- `board.py new`, `set` (this job only) and `find`; `backlog.py take --ref`, `link`, `release`, `close` (this request only) and `list`; `repos.py list`; `parts.py check`
+- `gh pr view | diff | checks | list`, `gh issue view | list`, `gh repo view`, `gh auth status`, `gh api repos/…` to read; use `--jq` instead of a pipe. The account a repo's config names is used by itself.
+- `git -C <repo_path> fetch origin <names>`; `git -C <repo_path> worktree add --detach <worktree> <commit>` and `worktree remove --force <worktree>` for this review job
+- `mkdir -p` in the job folder
+
+Files that usually hold secrets (`.env*`, `.npmrc`, keys) cannot be read. Work without them, and name the setting instead of its value.
