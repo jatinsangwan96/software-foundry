@@ -8,11 +8,12 @@ const LABEL = {approve: "Approve and start building", change: "Ask for a change"
 const VERDICT = [["COMMENT", "Comment"], ["APPROVE", "Approve the pull request"], ["REQUEST_CHANGES", "Ask for changes"]];
 const SENT = {approve: "Approved. It goes on by itself now.", change: "Your change is being worked in. You see the result here before anything is built or posted.", drop: "It is being closed. Its plan and files stay here.", post: "The review is being posted.", again: "The new commits are being reviewed.", skip: "Nothing is posted.", retry: "It is being tried again with your instruction.", draft: "It is being opened as a draft.", merge: "The approval and the checks are looked at once more, then it is merged.", deploy: "It is being deployed.", later: "It stays as it is until you are ready."};
 const SURE = {drop: ["Drop this job? Its work stops and nothing is merged.", "Drop it", "Keep it"], merge: ["Merge it now?", "Merge", "Not now"], deploy: ["Deploy it now?", "Deploy", "Not now"]};
+const USUAL = /^(Approve the (changed )?plan|Post the (changed )?review on #\d+|Read the answer)$/; /* what the buttons say already */
 const WHY = {"plan-change": "You changed the plan", rework: "You asked for changes", overrule: "You overruled a finding", "human-review": "A teammate asked for changes", "failed-round": "A try did not pass", "stop-no": "You said not yet", "post-change": "You changed the review", escalate: "It needed your decision"};
 const MOVED = {built: "Built, waiting for the other parts", pr: "Pull request opened", merge: "Ready to merge", "deploy-dev": "Merged", "deploy-prod": "Merged", "on-dev": "On dev", live: "Live", "live-awaiting-backmerge": "Live", posted: "Review handled", done: "Finished", abandoned: "Stopped", queued: "Approved, waiting for room to build"};
 
 let p = null, D = null, seen = "", gone = false; /* the part as the board has it, and what the server says of it */
-let A = [], at = 0, all = false, mode = "", draft = "", more = "", asks = {}, verdict = "", leave = new Set(), busy = "", note = null, anyway = null, folded = true;
+let A = [], at = 0, all = false, mode = "", draft = "", more = "", asks = {}, verdict = "", leave = new Set(), busy = "", sending = false, note = null, anyway = null, folded = true;
 const url = f => f === "mockup.html" ? `/mockup/${encodeURIComponent(p.id + "-" + p.slug)}` : `/view#${encodeURIComponent(p.id + "-" + p.slug)}/${f.split("/").map(encodeURIComponent).join("/")}`;
 const has = f => (p.files || []).includes(f);
 const link = (f, text) => has(f) ? `<a href="${esc(url(f))}" target="_blank">${esc(text)}<i aria-hidden="true"> ↗</i></a>` : "";
@@ -74,7 +75,9 @@ const cmd = c => `<code class="run">${esc(c)}</code>`;
 function standing() {
   if (D.state === "working") return `<div class="now"><h3>${esc(busy ? SENT[busy] : "Your answer is being carried out.")}</h3><p>It runs in the background. You can close this.</p></div>`;
   if (D.permission) return `<div class="now you"><h3>Claude needs a permission from you</h3><p>Only its own window can give it. Run this in a terminal:</p>${cmd("claude attach " + D.permission)}</div>`;
+  if (D.state === "halfway" && !D.stop) return `<div class="now you"><h3>It stopped halfway</h3><p>The session that carried out your answer ended before it was done. Your words are kept. To go on, run this in any folder:</p>${cmd("/foundry:status " + code(p))}</div>`;
   if (!D.stop) return "";
+  if (D.state === "dropped") return `<div class="now you"><h3>It changed before your answer was carried out</h3><p>So nothing was done. Look at it as it is now, and answer again.</p></div>`;
   if (D.state === "halfway") return `<div class="now you"><h3>It stopped halfway</h3><p>The session that carried out your answer ended before it was done. Answer again to go on.</p></div>`;
   if (D.state === "failed") return `<div class="now you"><h3>Your last answer was not carried out</h3><p>Its session did not start or ended at once. Answer again to try once more.</p></div>`;
   return "";
@@ -89,6 +92,7 @@ function drawLeft() {
   put(left, `${note ? `<div class="now you" role="alert"><p>${esc(note)}</p></div>` : ""}${standing()}
     ${over(p) || p.waiting_on === "you" ? "" : `<p class="doing">${esc(doing(p))}${p.wait ? `. ${esc(p.wait)}` : ""}</p>`}
     ${hand ? `<div class="now you"><h3>${esc(p.wait || doing(p))}</h3><p>This one is answered in a Claude session. Run it in any folder:</p>${cmd("/foundry:status " + code(p))}</div>` : ""}
+    ${live && (plan || D.stop === "review") && D.wait && !USUAL.test(D.wait) ? `<div class="now you"><p>${esc(D.wait)}</p></div>` : ""}
     ${live && !plan && D.stop !== "review" ? `<h3 class="big">${esc(D.wait || doing(p))}</h3>` : ""}
     ${b.summary ? `<div class="sum">${D.stop === "escalated" || D.stop === "review" ? markdown(b.summary) : `<p>${esc(cap(b.summary))}</p>`}</div>` : ""}
     ${D.review?.own && !b.questions ? `<div class="md">${markdown(D.review.own)}</div>` : ""}
@@ -107,7 +111,7 @@ function drawFoot() {
   const say = {change: "What should change?", retry: "What should it do differently?"}[mode];
   if (anyway) return put(foot, `<p role="alert">This job is open in a Claude session of yours. If you answer here, don’t answer there too.</p><button type="button" class="btn main" id="b-anyway" data-anyway${off}>Answer here anyway</button><button type="button" class="btn soft" data-no>Cancel</button>`);
   if (say) return put(foot, `<div class="box"><label for="draft">${say}</label>${area("draft", draft, say, "Write it in your own words")}<div class="row"><button type="button" class="btn main" id="b-send" data-yes="${mode}"${off}>${busy ? "Sending…" : "Send"}</button><button type="button" class="btn soft" data-no>Cancel</button></div></div>`);
-  if (SURE[mode]) return put(foot, `<p>${SURE[mode][0]}</p><button type="button" class="btn main" id="b-sure" data-yes="${mode}"${off}>${busy ? "Sending…" : SURE[mode][1]}</button><button type="button" class="btn soft" data-no>${SURE[mode][2]}</button>`);
+  if (SURE[mode]) return put(foot, `<p>${SURE[mode][0]}${mode === "drop" && D.pr ? " Its open pull request is closed too." : ""}</p><button type="button" class="btn main" id="b-sure" data-yes="${mode}"${off}>${busy ? "Sending…" : SURE[mode][1]}</button><button type="button" class="btn soft" data-no>${SURE[mode][2]}</button>`);
   const first = bs[0], plan = first === "approve";
   const status = err || (busy ? "Sending…" : plan && n ? `${n} question${n > 1 ? "s" : ""} still need${n > 1 ? "" : "s"} your answer` : plan && c ? `${c === 1 ? "One answer changes" : `${c} answers change`} the plan, so you see it again before anything is built` : D.stop === "review" && leave.size ? `${leave.size} left out` : "");
   put(foot, `<p role="status"${err ? ' class="err"' : ""}>${esc(status)}</p>` + bs.map((b, i) => btn(b, i ? LABEL[b] : plan && n ? "Go to the next open question" : plan && c ? "Update the plan" : plan && D.stop === "accept" ? "Accept" : LABEL[b], !i)).join(""));
@@ -158,10 +162,17 @@ async function load() {
   if (!got) { if (!D) { gone = true; draw(); } return; }
   const k = JSON.stringify(got), other = !D || D.print !== got.print || D.stop !== got.stop;
   gone = false;
+  if (busy && !sending && got.state !== "working") { busy = ""; seen = ""; } /* it was carried out, or it ended: the buttons are the user's again */
   if (k === seen) return;
   const typed = other && D && waitsHere() && (changed() || draft.trim());
+  const keep = [...A.map((a, n) => a.own?.trim() ? `${qs()[n].q}\n${a.own.trim()}` : ""), draft.trim(), more.trim()].filter(Boolean).join("\n\n");
+  const open_ = Object.fromEntries(Object.entries(asks).map(([n, s]) => [D && qs()[n] && got.questions[n]?.q !== qs()[n].q ? "job" : n, s]));
   seen = k; D = got;
-  if (other) { const keep = [draft, more].filter(s => s.trim()).join("\n\n"); fresh(); if (typed && D.stop) { note = "This job has changed while you were answering. Here is how it is now; what you wrote is kept under “Ask for a change”."; draft = keep; } busy = D.state === "working" ? busy : ""; }
+  if (other) {
+    fresh();
+    asks = open_; /* a question being written is about the job, whatever became of the plan */
+    if (typed && D.stop) { draft = keep; note = "This job has changed while you were answering. Here is how it is now." + (keep ? " What you wrote is kept under “Ask for a change”." : ""); }
+  }
   draw();
 }
 async function post(path, body) {
@@ -171,10 +182,10 @@ async function post(path, body) {
 }
 async function send(button, force) {
   if (busy) return;
-  busy = button; const was = mode; draw();
+  busy = button; sending = true; const was = mode; draw();
   const said = await post("/api/answer", {job: p.id, button, print: D.print, anyway: !!force, words: ["change", "retry"].includes(button) ? [draft, more].filter(s => s.trim()).join("\n\n") : button === "approve" ? more : "",
     choices: A.map(a => a.own !== null ? {own: a.own} : {pick: a.pick}), verdict, leave: [...leave]});
-  anyway = null;
+  anyway = null; sending = false;
   if (said.error) {
     busy = ""; mode = "!" + said.error;
     if (said.open) { anyway = button; mode = was; }

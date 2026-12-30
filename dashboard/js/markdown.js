@@ -3,12 +3,14 @@
 import {esc} from "/js/common.js";
 
 function inline(s) {
-  const code = [];
-  s = esc(s).replace(/(`+)(.+?)\1/g, (_, t, c) => `\u0000${code.push(c.trim()) - 1}\u0000`);
-  s = s.replace(/!?\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`)
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, (_, a, u) => `${a}<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
+  /* what is finished is put aside, so that no later rule can write inside a tag */
+  const kept = [], keep = html => `\u0000${kept.push(html) - 1}\u0000`;
+  const link = (u, t) => keep(`<a href="${u}" target="_blank" rel="noopener noreferrer">`) + t + keep("</a>");
+  s = esc(s).replace(/'/g, "&#39;").replace(/(`+)(.+?)\1/g, (_, t, c) => keep(`<code>${c.trim()}</code>`));
+  s = s.replace(/!?\[([^\]]+)\]\((https?:\/\/[^\s)\u0000]+)\)/g, (_, t, u) => link(u, t))
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+[^\s<).,;:!?\u0000])/g, (_, a, u) => a + link(u, keep(u)))
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^\w*])\*([^\s*][^*]*?)\*(?!\w)/g, "$1<i>$2</i>").replace(/(^|[^\w])_([^\s_][^_]*?)_(?!\w)/g, "$1<i>$2</i>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i] ?? ""}</code>`);
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i] ?? "");
 }
 const cells = l => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;

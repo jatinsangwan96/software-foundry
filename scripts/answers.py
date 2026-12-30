@@ -187,6 +187,11 @@ def header(d):
 def shown(d, job, stop):
     """What the pop-up says about this stop: (brief or a stand-in, questions, open points as they were written)."""
     top, unknowns = header(d)
+    if stop == "escalated":  # a build that could not go on comes here without a decision; an older one is about something else
+        built = os.path.join(d, "round-%s" % (job.get("round") or 1), "build.md")
+        m = re.search(r"^## Blocked[^\n]*\n(.*?)(?=^## |\Z)", text(built, 60000), re.M | re.S)
+        if m:
+            return {"summary": m.group(1).strip()[:3000], "notice": [], "same": [], "risk": "", "questions": []}, [], ""
     if stop in ("review", "escalated"):
         b = brief(d, "decision", "decision.md")
         if not b:
@@ -226,6 +231,8 @@ def state(a, job, live):
     """none · working · permission · halfway · failed: what became of the last answer, while the job stands where it did."""
     if not a or a.get("here") != here(job):
         return "none"
+    if a.get("dropped"):
+        return "dropped"
     if a.get("error") and a.get("session") is None:
         return "failed"
     s = {"session": a.get("session") or "", "at": a["at"]}
@@ -419,20 +426,25 @@ def settle(d, job, a):
     decisions.note_down(d, n, [], [q for q in decisions.read(d)["questions"] if q.get("decision") and not q.get("in_review")])
 
 
+def add(path, mark, more):
+    """Add a text to a file, once: a try that was cut off is made again."""
+    if "answer %s)" % mark not in text(path):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(more)
+
+
 def begin(d, job, a):
     """What an answer changes at once, before any agent works: a plan that is to change cannot be approved meanwhile."""
     n, when = job.get("round") or 0, time.strftime("%Y-%m-%d")
     if a["stop"] in ("plan", "accept") and a["button"] in ("approve", "change") and board.kind(job) == "bug":
         settle(d, job, a)
     if a["button"] == "change" and a["stop"] in ("plan", "accept"):
-        with open(os.path.join(d, "request.md"), "a", encoding="utf-8") as f:
-            f.write("\n\n## Changes at plan stop\n\n### %s, from the user, on the page\n\n%s\n" % (when, changes(a)))
+        add(os.path.join(d, "request.md"), a["id"], "\n\n## Changes at plan stop\n\n### %s, from the user, on the page (answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
         reviews.say(d, "status=spec", "waiting_on=null", "wait=Changing the plan as you asked", "--intervene", "plan-change", words(a["words_of_the_user"] or changes(a), 200))
     elif a["button"] == "change" and a["stop"] == "review":
         at = os.path.join(d, "round-%d" % max(n, 1))
         os.makedirs(at, exist_ok=True)
-        with open(os.path.join(at, "changes.md"), "a", encoding="utf-8") as f:
-            f.write("# What the user wants changed in the review (%s)\n\n%s\n\n" % (when, changes(a)))
+        add(os.path.join(at, "changes.md"), a["id"], "# What the user wants changed in the review (%s, answer %s)\n\n%s\n\n" % (when, a["id"], changes(a)))
         reviews.say(d, "status=approve", "waiting_on=null", "wait=Changing the review as you asked", "--intervene", "post-change", words(a["words_of_the_user"], 200))
 
 
@@ -444,18 +456,26 @@ def take(jid):
         a = saved(jid) if job else None
         if not a:
             return 3, "no answer"
-        if a.get("taken"):
-            return (0, json.dumps(a, indent=2, ensure_ascii=False)) if me and a["taken"] == me else (3, "another session has it")
-        if a["print"] != fingerprint(d, job) or stop_of(d, job) != a["stop"]:
-            os.remove(file(jid))
-            return 4, "the job has changed since the user answered, so the answer was dropped"
-        if a.get("session") and me and not me.startswith(a["session"]):
-            live = claude_sessions.everyone()
-            if claude_sessions.running({"session": a["session"], "at": a["at"]}, live):
+        mine = bool(me and a.get("session") and me.startswith(a["session"]))
+        if a.get("taken") and (not me or a["taken"] != me):
+            return 3, "another session has it"
+        if a.get("dropped"):
+            return (4 if mine else 3), "the job changed after the user answered, so the answer was dropped"
+        if not a.get("taken"):
+            if a.get("session") and me and not mine and claude_sessions.running({"session": a["session"], "at": a["at"]}, claude_sessions.everyone()):
                 return 3, "another session has it"
-        a["taken"] = me or "unknown"
-        board.write_json(file(jid), a)
-        begin(d, job, a)
+            if a["print"] != fingerprint(d, job) or stop_of(d, job) != a["stop"]:
+                if a.get("here") != here(job):  # it went on without this answer, which is about something past
+                    os.remove(file(jid))
+                else:
+                    board.write_json(file(jid), dict(a, dropped=True))  # the page says so
+                return (4 if mine else 3), "the job changed after the user answered, so the answer was dropped"
+            a["taken"] = me or "unknown"
+            board.write_json(file(jid), a)
+        if not a.get("begun"):
+            begin(d, job, a)
+            a.update(begun=True, here=here(find(jid)[1]))  # a change has moved the job; the answer is still at work there
+            board.write_json(file(jid), a)
         return 0, json.dumps(a, indent=2, ensure_ascii=False)
 
 

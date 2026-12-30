@@ -36,6 +36,7 @@
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
   repos/<repo>/pending-rules.md  codebase lessons approved after a PR opened; the next job applies them
+  repos/<repo>/pending-lessons.md  lessons proposed by sessions nobody watched (answers.md); /foundry:status offers them
   worktrees/<id>-<slug>/         builder checkout, removed when the job ends
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html

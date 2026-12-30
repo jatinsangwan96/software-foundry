@@ -141,7 +141,40 @@ class Taking(Case):
         with open(os.path.join(d, "spec.md"), "a") as f:
             f.write("more")
         self.assertEqual(self.take()[0], 4)
-        self.assertEqual(self.take()[0], 3)
+        self.assertEqual(self.now()["state"], "dropped")
+        self.assertEqual(self.take("someone-else")[0], 3)
+        self.give("approve")
+
+    def test_an_old_answer_never_stops_a_later_session(self):
+        d = self.plan()
+        self.fail = "no claude"
+        self.refused(502, "approve")
+        self.board("set", d, "status=queued", "waiting_on=null")  # approved in a terminal instead
+        self.assertEqual(self.take("the-builder")[0], 3)
+        self.assertIsNone(answers.saved("001"))
+
+    def test_a_change_that_died_halfway_says_so(self):
+        self.plan()
+        self.give("change", words="Green")
+        self.take()
+        self.assertEqual(self.now()["state"], "working")
+        self.end()
+        self.assertEqual((self.now()["stop"], self.now()["state"]), (None, "halfway"))
+
+    def test_a_beginning_that_failed_is_made_again_once(self):
+        d = self.plan()
+        self.give("change", words="Green")
+        say = answers.reviews.say
+        self.addCleanup(setattr, answers.reviews, "say", say)
+        def broken(*a): raise answers.reviews.Held("no")
+        answers.reviews.say = broken
+        with self.assertRaises(answers.reviews.Held):
+            self.take()
+        answers.reviews.say = say
+        self.assertEqual(self.take()[0], 0)
+        self.assertEqual(self.read(d)["status"], "spec")
+        with open(os.path.join(d, "request.md")) as f:
+            self.assertEqual(f.read().count("> Green"), 1)
 
     def test_a_change_takes_the_old_plan_away(self):
         d = self.plan()
@@ -243,6 +276,13 @@ class Review(Case):
         self.review(text="Hm\n")
         self.assertEqual(self.now()["buttons"], ["change", "skip"])
         self.refused(400, "post", verdict="COMMENT")
+
+
+class Stuck(Case):
+    def test_a_blocked_build_shows_why_and_no_old_question(self):
+        d = self.job("round=2", files={"spec.md": SPEC, "decision.md": "ESCALATE\n\nOld.\n", "brief-decision.json": BRIEF, "round-2/build.md": "# B\n\n## Blocked\nThe key is missing.\n"})
+        self.board("set", d, "status=escalated", "waiting_on=you", "wait=Stuck")
+        self.assertEqual((self.now()["brief"]["summary"], self.now()["questions"]), ("The key is missing.", []))
 
 
 class Briefs(Case):

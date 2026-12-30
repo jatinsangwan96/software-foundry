@@ -24,8 +24,10 @@ in the browser can therefore not start a job, nor read the board.
 A request that a session has taken is never put back from here, because that session may be making
 its job right now. Until then a second start is harmless: only one session can take a request.
 """
+import base64
 import fcntl
 import glob
+import hashlib
 import contextlib
 import http.server
 import json
@@ -60,6 +62,9 @@ MAX_START = 20                     # jobs one click may start
 FILL = 20                          # seconds between looks for a job that waits to be built
 PLAIN = "sandbox; default-src 'none'"
 MOCKUP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'"
+# Foundry's own pages run foundry's own scripts and nothing else, whatever a job's text may hold.
+OWN = ("default-src 'none'; script-src 'self'%s; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 KEEP = 24 * 3600                   # seconds a started request stays on the page
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
 
@@ -150,6 +155,12 @@ def attach(sessions):
 
 # ---- http ----
 
+def own_policy(page):
+    """The policy of one of foundry's pages; the short script at its top is named by its hash."""
+    inline = re.findall(rb"<script>(.*?)</script>", page, re.S)
+    return OWN % "".join(" 'sha256-%s'" % base64.b64encode(hashlib.sha256(s).digest()).decode() for s in inline)
+
+
 def handler(port, read_only):
     token, sessions = secrets.token_urlsafe(24), Sessions()
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
@@ -235,7 +246,7 @@ def handler(port, read_only):
             kind = "text/javascript" if name.endswith(".js") and not job_file else mimetypes.guess_type(full)[0] or "text/plain"
             if job_file and kind not in ("application/json", "image/png", "image/jpeg", "image/gif", "image/webp"):
                 kind = "text/plain"  # a job's HTML or SVG is shown as source, never run where it could press start
-            self.reply(200, data, kind, policy=PLAIN if job_file else None)
+            self.reply(200, data, kind, policy=PLAIN if job_file else own_policy(data) if kind == "text/html" else None)
 
         def do_POST(self):
             self.close_connection = True
