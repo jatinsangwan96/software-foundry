@@ -45,6 +45,7 @@ EXTRA = ["compat", "data"]
 ROUND_KEYS = ["verify", "builder", "id"]          # stored on the round itself
 KINDS = {"feature": "F", "bug": "B", "upkeep": "U", "review": "R", "design": "D", "question": "Q"}
 LABELS = {"kind", "name", "parent", "children", "links"}
+PLACED = ("queued", "build", "verify", "review", "approve")  # the statuses that keep a building place
 CHIP_NAMES = set(ROUND_KEYS + REVIEWERS + EXTRA)
 
 
@@ -213,6 +214,12 @@ def check_labels(sets):
             die("a name needs words")
 
 
+def check_size(sets):
+    for k, v in sets:
+        if k == "size" and v is not None and not (isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 10):
+            die("size is a whole number from 1 to 10")
+
+
 def chip(v):
     if v is None:
         return "."
@@ -284,7 +291,7 @@ def entry(job, job_dir, note):
         "kind": kind(job), "name": name(job), "links": job.get("links") or [], "repo": job.get("repo"),
         "type": job.get("type"), "status": job.get("status"),
         "waiting_on": job.get("waiting_on"), "wait": job.get("wait"), "note": note,
-        "version": job.get("version"), "pr": ("#%s" % num) if num else None,
+        "version": job.get("version"), "size": job.get("size"), "pr": ("#%s" % num) if num else None,
         "draft": bool(num and pr.get("draft")),
         "interventions": len(job.get("interventions") or []),
         "rounds": chips(all_rounds(job, job_dir)),
@@ -335,6 +342,7 @@ def cmd_new(args):
     if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", slug):
         die("slug must be kebab-case: " + repr(slug))
     check_labels(sets)
+    check_size(sets)
     with Lock(h):
         board = load_board(h)
         ids = [int(j["id"]) for j in board.setdefault("jobs", []) if str(j.get("id", "")).isdigit()]
@@ -356,7 +364,7 @@ def cmd_new(args):
             "base": None, "branch": None, "version": None, "worktree": None, "run_code": None,
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
-            "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "interventions": [],
+            "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "size": None, "place": None, "interventions": [],
             "created": t, "updated": t,
         }
         for k, v in sets:
@@ -404,6 +412,7 @@ def cmd_set(args):
             sets.append(pairs([a])[0])
             i += 1
     check_labels(sets)
+    check_size(sets)
     with Lock(h):
         path = os.path.join(job_dir, "job.json")
         job = read_json(path)
@@ -426,6 +435,8 @@ def cmd_set(args):
                 r[k] = v
             else:
                 r.setdefault("reviews", {})[k] = v
+        if job.get("status") not in PLACED:
+            job["place"] = None  # it is not being built any more, so another job may be (places.py)
         job["updated"] = now()
         write_json(path, job)
         moved = job.get("status") != old

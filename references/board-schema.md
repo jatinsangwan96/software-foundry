@@ -22,7 +22,10 @@
   listen-slack.json, .log        the Slack listener's state and log; slack-venv/ holds Slack's library
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   parts.lock                     held by scripts/parts.py while it creates or starts parts
-  settings.json                  optional: {"max_parts": 3}, how many parts may be at work at once; "auto" (what may start by itself),
+  places.lock                    held by scripts/places.py while it gives out building places
+  settings.json                  optional: {"building": {"places": 4, "large": 6, "load": 3}}: how many places there are to build in, the
+                                 size from which a job takes two, and the load for each core above which nothing
+                                 new starts to build (0: never mind); "auto" (what may start by itself),
                                  "reviews" (post without asking) and
                                  "slack" (whom to tell) are written by scripts/autostart.py, reviews.py and listen_slack.py
   told.json                      what was already said in the chat about each request, written by scripts/autostart.py
@@ -65,6 +68,8 @@
   "version": "3.27.0",
   "worktree": "~/.claude/foundry/worktrees/007-notes-search",
   "run_code": null,
+  "size": 4,
+  "place": null,
   "preview": { "port": 4101, "pid": null, "started": null },
   "pr": { "number": 381, "url": "...", "draft": false },
   "round": 1,
@@ -89,7 +94,7 @@
 
 `intake` [Intake] → `research` [Spec] → `spec` [Spec] → `design` [Design] → `plan` [Plan, waiting on you] → `build` [Build] → `verify` [Build] → `review` [Review] → `approve` [Approve] → `escalated` [Approve, waiting on you] → `pr` [Human review] → `merge` [Human review, waiting on you] → `deploy-dev` [On dev, waiting on you] → `on-dev` [On dev] → `live` [Live] → `live-awaiting-backmerge` [Live, waiting on you] → `done` [Done] · `abandoned` [Done]
 
-A job with parts goes `plan` → `parts` [Build] → `whole-check` [Review] → `landing` [Human review] → `done`. A part starts at `queued` [Build] and goes from `approve` to `built` [Approve] before `pr` (parts.md § Statuses).
+A job with parts goes `plan` → `parts` [Build] → `whole-check` [Review] → `landing` [Human review] → `done`. Any job waits at `queued` [Build] while there is no place to build it (loop.md § Building places). A part starts there and goes from `approve` to `built` [Approve] before `pr` (parts.md § Statuses).
 
 A review job (`type: review`, review-jobs.md) goes `intake` → `spec` → `verify` → `review` → `approve` → `post-review` [Approve, waiting on you] → `posted` [Human review, waiting on the author] → `done`, or to `abandoned` or `escalated` [Approve, waiting on you]. Its `pr` in `job.json` is the reviewed PR, with `head` (the reviewed commit) and `author`, and its `board.json` entry has `pr: "#<n>"` as for any job. `run_code` (null for other jobs) says whether anything runs the PR's code. Each `rounds` entry gets the posted review's `id`.
 
@@ -98,6 +103,8 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 `kind` is what the job is, by how it ends: `feature`, `bug`, `upkeep`, `review`, `design` or `question` (skills/new § 1). With the number it makes the job's **code**, such as `F-7`, which people see and type; the number never changes. `type` only says how it runs: from which branch, or as a review. `name` is the short name people see; `title` is the longer one.
 
 `children` lists the jobs that are **parts** of this one, each one pull request in one repo; each has this job as its `parent` and shows on its card. `repo` is `null` for a job with parts, and until the plan has decided it. A part made from a plan also has `part` (its key), `needs` (`[{"part": "<job id>", "for": "build"|"merge"}]`), `session` (the Claude session started for it), `landed` once it is merged and published or on dev (a hotfix: in production), and `took`, the packages whose published version it was rebuilt on. `links` lists related jobs that stand on their own.
+
+`size` is how large the build is, 1 to 10, from the approved plan. `place` is written by `scripts/places.py` alone: `{since}` while the job waits for a building place, `{session, at}` while it has one; the board script clears it when the job leaves the build statuses. `session` on any job is the one a script started for it.
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 

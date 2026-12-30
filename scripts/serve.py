@@ -22,6 +22,7 @@ its job right now. Until then a second start is harmless: only one session can t
 """
 import fcntl
 import glob
+import contextlib
 import http.server
 import json
 import mimetypes
@@ -31,6 +32,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -43,12 +45,14 @@ import backlog  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
 import autostart  # noqa: E402
+import places  # noqa: E402
 from sessions import clean_env, running  # noqa: E402
 from starts import Sessions, jobs, start, waiting  # noqa: E402
 
 PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
 MAX_START = 20                     # jobs one click may start
+FILL = 20                          # seconds between looks for a job that waits to be built
 KEEP = 24 * 3600                   # seconds a started request stays on the page
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
 
@@ -243,7 +247,18 @@ def run(port, read_only=False):
         daemon_threads = True
         allow_reuse_address = True
 
-    Server(("127.0.0.1", port), handler(port, read_only)).serve_forever()
+    server = Server(("127.0.0.1", port), handler(port, read_only))
+    if not read_only:
+        threading.Thread(target=build_next, daemon=True).start()
+    server.serve_forever()
+
+
+def build_next():
+    """Start the jobs that wait to be built, as places come free."""
+    while True:
+        time.sleep(FILL)
+        with contextlib.suppress(Exception, SystemExit):  # one bad look never ends the next
+            places.fill()
 
 
 # ---- start and stop ----

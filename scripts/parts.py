@@ -5,8 +5,8 @@
                                 it is, says what cannot be tried on this machine
   parts.py create <job>         make a job for each part of the approved plan. Safe to run again: it
                                 adds what is new, and says which parts a changed plan touches
-  parts.py next <job> [--here]  start a session for every part that can go on, up to the limit. When
-                                all parts are built it starts one for the whole check; with --here
+  parts.py next <job> [--here]  start a session for every part that can go on and has a building place
+                                (places.py); the others wait for one. When all parts are built it starts one for the whole check; with --here
                                 it only says so, because this session goes on with the job itself
   parts.py send <part>          this part has new work (a round-N file says what): next starts it
   parts.py took <part>          it was rebuilt on the published version of what it had linked
@@ -19,8 +19,7 @@
 <job> and <part> are job folders. parts.json, written by the spec-writer, is a list of
   {"key": "api", "repo": "my-api", "name": "Search endpoint", "needs": [{"part": "kit", "for": "build"}]}
 and parts/<key>.md beside it is that part's own spec. "build": it cannot be built or tried without the
-other part. "merge": it can, but must not be merged first. The limit is max_parts in
-~/.claude/foundry/settings.json, 3 when absent.
+other part. "merge": it can, but must not be merged first.
 """
 import contextlib
 import fcntl
@@ -35,14 +34,16 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import places  # noqa: E402
 import repos  # noqa: E402
 import sessions  # noqa: E402
 
 KEY = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 BUILT = {"built", "pr", "merge", "deploy-dev", "on-dev", "deploy-prod", "live", "live-awaiting-backmerge", "done"}
-AT_WORK = {"queued", "build", "verify", "review", "approve"}
+AT_WORK = {"queued", *places.AT_WORK}
 GOING = {"parts", "whole-check", "landing"}  # the job itself; in any other status its parts wait
-HEADER = ("Version", "Branch", "UI changes", "Summary")
+HEADER = ("Version", "Branch", "Size", "UI changes", "Summary")
+put = places.put
 
 
 def die(msg, code=2):
@@ -53,12 +54,6 @@ def die(msg, code=2):
 def load(job_dir):
     job_dir = os.path.abspath(os.path.expanduser(job_dir))
     return job_dir, board.read_json(os.path.join(job_dir, "job.json"))
-
-
-def put(job_dir, **fields):
-    """Change a job through the board script, the one writer of job.json."""
-    with contextlib.redirect_stdout(io.StringIO()):
-        board.cmd_set([job_dir] + ["%s=%s" % (k, json.dumps(v)) for k, v in fields.items()])
 
 
 def children(parent):
@@ -78,6 +73,17 @@ def read(path):
 def head(spec, name):
     m = re.search(r"^%s:[ \t]*(.+)$" % re.escape(name), spec.split("\n## ")[0], re.M)
     return m.group(1).strip() if m else ""
+
+
+def size(spec):
+    """The size its plan gives a part, from 1 to 10, or None."""
+    m = re.match(r"(\d+)\b", head(spec, "Size"))
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 10 else None
+
+
+def begun(child):
+    """Whether work on a part has started. One that waits for its next round is queued again, with its worktree."""
+    return child["status"] != "queued" or bool(child.get("worktree"))
 
 
 def section(text, title):
@@ -122,6 +128,8 @@ def plan(job_dir):
             gone = [h for h in HEADER if not head(spec, h)] + ([] if section(spec, "Acceptance criteria") else ["Acceptance criteria"])
             if gone:
                 bad.append("parts/%s.md lacks %s" % (k, ", ".join(gone)))
+            if head(spec, "Size") and not size(spec):
+                bad.append("parts/%s.md: Size is a number from 1 to 10, then why" % k)
             at = (repo, head(spec, "Branch"))
             if at[1] and at in branches:
                 bad.append("%s uses the branch %s, which another part of %s has" % (k, at[1], repo))
@@ -201,7 +209,7 @@ def cmd_create(args):
             if k in have:
                 d, child = have[k]
                 branch = head(spec, "Branch").split()[0]
-                if child["status"] != "queued" and child.get("branch") and branch != child["branch"]:
+                if begun(child) and child.get("branch") and branch != child["branch"]:
                     print("%s %s keeps its branch %s: its work is there" % (board.code(child), k, child["branch"]))
                     spec = re.sub(r"(?m)^Branch:.*$", lambda m: "Branch: " + child["branch"], spec, count=1)
                 if child.get("dropped"):
@@ -210,11 +218,13 @@ def cmd_create(args):
                 if child.get("needs") != needs:
                     put(d, needs=needs)
                 was = read(os.path.join(d, "spec.md"))
+                if child.get("place") and not begun(child) and "since" in places.place(child):
+                    put(d, place=None)  # the plan changed: next asks for its place again
                 if was == spec or child.get("landed"):
                     continue
                 # which parts it stands beside is worth knowing, but is no work for it
                 own = lambda t: re.sub(r"(?ms)^## The other parts of this job\n.*?(?=^## |\Z)", "", t).strip()
-                if child["status"] != "queued" and own(was) != own(spec):
+                if begun(child) and own(was) != own(spec):
                     print("changed after it started: %s %s, %s" % (board.code(child), k, d))
             else:
                 path = known[p["repo"]]
@@ -238,11 +248,11 @@ def cmd_create(args):
                 for f in ("design.md", "mockup.html"):
                     if read(os.path.join(job_dir, f)):
                         write(os.path.join(d, f), read(os.path.join(job_dir, f)))
-            put(d, branch=head(spec, "Branch").split()[0], version=None if version == "none" else version)
+            put(d, size=size(spec), branch=head(spec, "Branch").split()[0], version=None if version == "none" else version)
         for k, (d, child) in have.items():
             if k in ids:
                 continue
-            if child["status"] == "queued" and not child.get("worktree"):
+            if not begun(child):
                 put(d, status="abandoned", wait=None)
                 print("dropped before it started: %s %s" % (board.code(child), k))
             else:
@@ -339,24 +349,16 @@ def lock():
         yield
 
 
-def limit():
-    n = repos.read(os.path.join(board.home(), "settings.json")).get("max_parts")
-    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 3
-
-
 def busy(job, known):
     s = job.get("session")
     return isinstance(s, dict) and sessions.running(s, known)
 
 
 def go(job_dir, job, cwd):
-    error, sid = sessions.launch("/foundry:status " + board.code(job), cwd)
+    error, sid = places.launch(job_dir, job, cwd)
     if error:
         print("%s did not start. %s" % (board.code(job), error))
-        if sid is not None:  # it may be starting: do not start a second one over it
-            put(job_dir, session={"session": "", "at": time.time()})
         return False
-    put(job_dir, session={"session": sid, "at": time.time()}, start=None)
     print("%s started: claude attach %s" % (board.code(job), sid))
     return True
 
@@ -368,8 +370,6 @@ def cmd_next(args):
     with lock():
         parent = load(job_dir)[1]
         kids, known, rs = {j["id"]: (d, j) for d, j in children(parent)}, sessions.live(), rows(parent)
-        # Every job's parts share the limit: it is about what this machine can carry.
-        slots = limit() - sum(1 for _, j in board.every_job(board.home()) if j.get("part") and j.get("status") in AT_WORK and busy(j, known))
         for r in rs:
             d, j = kids[r["id"]]
             wait, held = r["waits"] or None, r["start"] and busy(j, known)
@@ -380,16 +380,13 @@ def cmd_next(args):
                 wait = "Goes on in its open session: claude attach " + j["session"]["session"] if j["session"]["session"] else "Its session may still be starting"
                 print("%s: %s" % (r["code"], wait))
             elif r["start"]:
-                if slots > 0 and go(d, j, os.path.expanduser(j["repo_path"])):
-                    slots -= 1
-                    wait = None
-                elif slots > 0:
-                    failed, wait = True, "Could not be started: run /foundry:status " + board.code(parent)
-                else:
-                    wait = "Starts when another part is finished"
-                    print("%s waits: %d parts are already at work" % (r["code"], limit()))
+                places.want(d, j)
+                continue
             if j["status"] in ("queued", "built") and j.get("wait") != wait or (r["start"] and not (held and sessions.mine(j["session"])) and j.get("wait") != wait):
                 put(d, wait=wait)
+        for d, ok, said in places.fill():  # whatever waits longest, so perhaps another job first
+            print(said)
+            failed = failed or ok is False and os.path.basename(d).split("-")[0] in kids
         now = whole(parent, rs)
         print(now)
         if parent["status"] not in GOING:

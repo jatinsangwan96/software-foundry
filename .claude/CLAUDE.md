@@ -25,8 +25,9 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
 | `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
+| `scripts/places.py` | Who may build now: the building places, the sizes, the queue. The only way into `build`, for jobs and parts alike; it starts what waited. A locked session must never be able to put its job in that queue. |
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
-| `scripts/sessions.py` | Starts background Claude sessions, for `starts.py` and `parts.py`. |
+| `scripts/sessions.py` | Starts background Claude sessions, for `starts.py`, `places.py` and `parts.py`. |
 | `scripts/starts.py` | Starts backlog requests and keeps `sessions.json`, for the page server and the listener alike, so neither starts what the other is starting. |
 | `scripts/autostart.py` | Which requests start by themselves, the limits, and what there is to report. Off by default; only lines marked `[auto]`, once each; it never answers a stop. Knows no chat in particular. |
 | `scripts/intake.py` | Turns a chat message into backlog lines: sorts it with a model call that has no tools, finds the repo from what is written. Knows no chat in particular. |

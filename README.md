@@ -59,11 +59,17 @@ A job is a whole piece of work, and its kind says how it ends: **F** feature, **
 
 A request does not have to name a repo. When the work needs more than one pull request, the plan splits it into **parts**, one per pull request, and you approve one plan for all of them, with the contracts they share. Then:
 
-1. Each part is built, checked and reviewed in its own background session, inside its own repo. Parts that don't wait for each other run side by side, three at a time (`{"max_parts": 3}` in `~/.claude/foundry/settings.json`).
+1. Each part is built, checked and reviewed in its own background session, inside its own repo. Parts that don't wait for each other run side by side, as far as there are building places (below).
 2. When all are built, foundry runs them together on your machine, linked to each other, and tries the whole. Nothing is published or deployed for this. What fails goes back to the part at fault.
 3. Then their pull requests open, and merge in the right order, with your yes for each. That one yes also covers putting it on dev; production always asks separately.
 
 How a repo runs locally is said in that repo's own config (`local` in `references/config-schema.md`). Foundry only starts what it says, on free ports, waits until it answers, passes each address on, and stops it all again. A linked package needs no change in `package.json`; for Vite apps foundry brings a small config that makes linked React packages work.
+
+## How much is built at once
+
+Plans, mockups and reviews start as they come. Building is what loads a machine, so there are four building places. The plan gives each job a size from 1 to 10, which you see and can change when you approve it: 1 to 5 takes one place, 6 to 10 takes two. A job with no place waits, urgent ones first, its card says for which jobs, and it starts by itself in a background session once there is room (while the board's page server or the Slack listener runs, or when another job finishes). A place is free again when the pull request opens or the session closes. Nothing new starts while the machine is overloaded, and background builds give way to your own work. You can always say to start one anyway.
+
+To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude/foundry/settings.json`. This replaces `max_parts`, which is no longer read.
 
 ## Requests from Slack
 
