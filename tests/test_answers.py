@@ -166,9 +166,18 @@ class Taking(Case):
     def test_a_session_that_waits_for_a_permission(self):
         self.plan()
         self.give("approve")
-        self.live["abcdef00"]["state"] = "blocked"
+        self.live["abcdef00"].update(state="blocked", status="waiting")
         self.assertEqual((self.now()["state"], self.now()["permission"]), ("permission", "abcdef00"))
         self.refused(409, "approve")
+
+    def test_a_session_that_gave_up(self):
+        self.plan()
+        self.give("approve")
+        self.take()
+        self.live["abcdef00"].update(state="blocked", status="idle")
+        self.assertEqual((self.now()["state"], self.now().get("permission")), ("halfway", None))
+        self.give("approve")
+        self.assertEqual(self.stopped, ["abcdef00"])
 
     def test_words_that_come_in_meanwhile_do_not_open_it_again(self):
         d = self.plan()

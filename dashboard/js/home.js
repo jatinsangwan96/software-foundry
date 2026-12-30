@@ -39,7 +39,7 @@ function live([board, backlog, sessions, repos]) {
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
   const auto = backlog?.auto;
   $("#calls").hidden = !you.length;
-  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${sessions?.[p.id] ? copy("claude attach " + sessions[p.id]) : answerable(p) ? `<a class="copy" href="/board#${esc(p.id)}">Answer it</a>` : copy("/foundry:status " + code(p))}</div>`).join("");
+  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${answerable(p) ? `<a class="copy" href="/board#${esc(p.id)}">Answer it</a>` : copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
   $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together." + (auto ? ` Requests from the chat start by themselves: ${auto.today} of ${auto.a_day} in the last 24 hours${auto.working ? `, ${auto.working} at work now` : ""}${auto.queued ? `, ${auto.queued} waiting for room` : ""}.` : "")], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
     .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;
