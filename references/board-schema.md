@@ -13,6 +13,7 @@
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
+  notes.json                     what the owner is to be told alone, written by scripts/autostart.py
   rounds.json                    reviews whose next round is to start, written by scripts/reviews.py
   held/<ref>.md                  words from outside the workspace, kept from a request that starts by itself; for the user to read
   locked/<ref>/                  the folder of a locked session, with the settings that lock it, written by scripts/locked.py
@@ -37,6 +38,7 @@
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted, written by scripts/reviews.py
+              not-posted.md      review job: a finished review the author overtook with new commits
     decision.md  retro.md  said-later.md   (what people added in the chat once work had started)
 ```
 

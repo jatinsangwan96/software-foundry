@@ -14,6 +14,7 @@ finished review, and the user goes on from there in a session of their own. A jo
 import contextlib
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import sys
@@ -144,9 +145,9 @@ def tick(sessions):
         return None
     if rounds and not (wait and wait[0]["type"] == "hotfix"):  # someone waits for it, and it is short
         ref = next(iter(rounds))
-        reviews.begun(ref)  # one try, as for any other
-        if (by_ref.get(ref) or {}).get("status") == "posted":
-            starts.again(ref, board.code(by_ref[ref]), sessions)
+        job = by_ref.get(ref) or {}
+        if job.get("status") != "posted" or starts.again(ref, board.code(job), sessions, (job.get("round") or 1) + 1) != starts.STARTING:
+            reviews.begun(ref)  # one try, as for any other; news tells when it failed
         return ref
     ref = wait[0]["ref"]
     starts.start([ref], sessions, auto=True)
@@ -164,29 +165,34 @@ def now(sessions):
 
 def finish(sessions):
     """Post the reviews that locked sessions finished, when they are posted without asking."""
-    if not reviews.posting():
-        return
     mine = {r: s for r, s in sessions.get().items() if s.get("auto")}
     for d, job in board.every_job(home()):
         if not to_post(job, mine):
+            continue
+        if not reviews.posting():  # turned off meanwhile
+            reviews.say(d, "waiting_on=you", "wait=Post the review on #%s" % (job.get("pr") or {}).get("number"))
             continue
         live = sessions.live(ask=True)
         if live is None or running(mine[job["source"]], live):  # it may still be writing
             continue
         try:
             reviews.post(d)
-        except reviews.Moved:
-            reviews.say(d, "status=posted", "waiting_on=other", "wait=New commits came in while it was reviewed")
-            reviews.due(job["source"])
-        except reviews.Held as x:
-            reviews.say(d, "waiting_on=you", "wait=%s%s" % (NOT_POSTED, x))
-
-
-NOT_POSTED = "Not posted: "
+        except reviews.Unreachable:  # tried again the next time
+            continue
+        except reviews.Moved as x:
+            if settings():
+                reviews.overtaken(d)
+                reviews.say(d, "status=posted", "waiting_on=other", "wait=New commits came in while it was reviewed")
+                reviews.due(job["source"])
+            else:
+                reviews.say(d, "waiting_on=you", "wait=Not posted: %s" % x)
+        except Exception as x:  # whatever it is, the other reviews go on
+            reviews.say(d, "waiting_on=you", "wait=Not posted: %s" % (x if isinstance(x, reviews.Held) else type(x).__name__))
 
 
 def to_post(job, mine):
-    return job.get("type") == "review" and job.get("status") == "post-review" and job.get("source") in mine and not str(job.get("wait") or "").startswith(NOT_POSTED)
+    """Only what its session left to be posted: a draft that waits for the user stays with the user."""
+    return job.get("type") == "review" and job.get("status") == "post-review" and job.get("source") in mine and not job.get("waiting_on") and job.get("wait") == reviews.BEING
 
 
 def watching(sessions):
@@ -201,7 +207,7 @@ def news(sessions, address):
     """[(ref, key, who, text)] not told yet: who is "thread", where it was asked, or "owner".
     address is {ref: anything} for the requests that came through this chat."""
     told, out = repos.read(home("told.json")), []
-    if not address and not any(s.get("auto") for s in sessions.get().values()):
+    if not address and not any(s.get("auto") for s in sessions.get().values()) and not os.path.exists(home("notes.json")):
         return []
     mine, jobs, by_ref, live, busy = look(sessions)
     with backlog.Backlog() as b:
@@ -254,13 +260,18 @@ def news(sessions, address):
                 there_to_ask, how = there, "claude attach " + sid if there else "/foundry:status " + board.code(j)
             if j is job and failed(entry, live) and entry.get("error"):
                 say(ref, "failed:%d" % entry["at"], "owner", "The next round of %s could not start by itself: %s\n%s" % (what, entry["error"], how))
-            if j.get("waiting_on") == "you" and not (reviews.posting() and to_post(j, mine)):
+            if j is job and entry.get("round") and entry["round"] > (j.get("round") or 1) and status == "posted" and not entry.get("error") and live is not None and not running(entry, live):
+                say(ref, "noround:%d" % entry["at"], "thread", "Round %d ended before it began. Ask me again later." % entry["round"])
+                say(ref, "noround:%d:owner" % entry["at"], "owner", "Round %d of %s ended before it began\n%s" % (entry["round"], what, how))
+            if j.get("waiting_on") == "you":
                 say(ref, "you:%s:%s:%s" % (j["id"], status, j.get("round")), "owner", "%s waits for you: %s\n%s%s" % (what, j.get("wait") or status, report(j), how))
             elif there_to_ask and starts.waiting(live[sid]):
                 say(ref, "asks:%s:%s:%s" % (sid, status, j.get("round")), "owner", "%s asks you something\n%s" % (what, how))
             elif sid and live is not None and not running(s, live) and not j.get("waiting_on") and quiet(j) \
-                    and not (j is job and any(k.startswith("you:%s:" % j["id"]) for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
+                    and not (j is job and any(k.startswith("you:%s:" % j["id"]) and k.endswith(":%s" % j.get("round")) for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
                 say(ref, "ended:" + sid, "owner", "%s stopped before it was finished\n%s" % (what, how))
+    for ref, text in repos.read(home("notes.json")).items():
+        say(ref, "note:" + hashlib.sha256(text.encode()).hexdigest()[:12], "owner", text)
     for f in glob.glob(home("held", "*.md")):
         ref = os.path.basename(f)[:-3]
         say(ref, "held:%d" % os.path.getmtime(f), "owner", "Someone from outside your workspace wrote in the thread of a request. The job was not given their words.\nRead: " + f)
@@ -305,6 +316,12 @@ def quiet(job):
         return time.time() - os.path.getmtime(glob.glob(home("jobs", job["id"] + "-*", "job.json"))[0]) > QUIET
     except (IndexError, OSError):
         return False
+
+
+def note(ref, text):
+    """Something for the owner alone, said the next time there is news."""
+    with change("notes") as data:
+        data[ref] = text
 
 
 def told(ref, key):

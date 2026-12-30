@@ -25,6 +25,9 @@ import sessions as claude_sessions  # noqa: E402
 from sessions import launch as launch_session, running  # noqa: E402
 
 
+STARTING = "It is already starting."
+
+
 class Sessions:
     """~/.claude/foundry/sessions.json, {ref: {session, at, error, auto, times}}, read and written under one lock,
     because the page server and a listener both use it. auto says nobody pressed start; times is when it
@@ -68,9 +71,9 @@ class Sessions:
         old = [t for t in (s or {}).get("times") or [] if t > time.time() - 24 * 3600]
         return old + ([s["at"]] if s and s.get("auto") and s.get("session") is not None else [])
 
-    def put(self, ref, session=None, error=None, auto=False):
+    def put(self, ref, session=None, error=None, auto=False, round_=None):
         with self.change() as data:
-            data[ref] = {"session": session, "at": time.time(), "error": error, "auto": auto, "times": (data.get(ref) or {}).get("times") or []}
+            data[ref] = {"session": session, "at": time.time(), "error": error, "auto": auto, "times": (data.get(ref) or {}).get("times") or [], "round": round_}
 
     def live(self, ask=False):
         """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
@@ -119,7 +122,7 @@ def start(refs, sessions, auto=False):
             return "A session has already taken it."
         try:
             if not sessions.claim(ref, auto):
-                return "It is already starting."
+                return STARTING
             with backlog.Backlog() as b:
                 line = b.find(ref)
                 if line and line["auto"]:  # one try, whoever makes it
@@ -139,16 +142,16 @@ def start(refs, sessions, auto=False):
         return dict(zip(refs, pool.map(one, refs)))
 
 
-def again(ref, code, sessions):
+def again(ref, code, sessions, round_):
     """Start the next round of a review, locked like the first. An error, or None."""
     if not sessions.claim(ref, True):
-        return "It is already starting."
+        return STARTING
     try:
         own, options = locked.prepare(ref)
         error, session = launch_session("/foundry:status " + code, own, options, {"CLAUDE_CODE_TMPDIR": locked.temp(ref)})
     except Exception as e:
         error, session = "It could not be started: %s" % e, None
-    sessions.put(ref, session, error, True)
+    sessions.put(ref, session, error, True, round_)
     return error
 
 

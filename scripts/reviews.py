@@ -11,11 +11,15 @@ author until someone lifts it. An approval becomes a comment when the pull reque
 green, and on a draft, a fork or the poster's own pull request. A line comment outside the diff moves into the
 body. Nothing is posted when the author has pushed since, or when the text holds what looks like a secret.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -25,7 +29,8 @@ import repos  # noqa: E402
 
 SECRET = re.compile(r"gh[opsur]_\w{20,}|github_pat_\w{20,}|xox[abeprs]-[\w-]{10,}|xapp-[\w-]{10,}|AKIA[0-9A-Z]{16}|sk-[\w-]{20,}|AIza[\w-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|"
                     r"\beyJ[\w-]{10,}\.eyJ[\w-]{10,}|\w+://[^\s/:@]+:[^\s/@]+@|(?:PRIVATE_KEY|SECRET|TOKEN|PASSWORD)\w*\s*[=:]\s*[\"']?[\w+/=-]{16,}")
-COMMENT = re.compile(r"^\d+\.\s+`?([^\s`:]+(?: [^\s`:]+)*)`?:(\d+)(?:-(\d+))?:\s*(.*)$")
+COMMENT = re.compile(r"^\d+\.\s+`?([^\s`:]+(?: [^\s`:]+)*)`?:(\d+)(?:-(\d+))?`?:\s*(.*)$")
+BEING = "Being posted"   # what a locked session leaves on a review that may be posted without asking
 
 
 class Held(Exception):
@@ -34,6 +39,10 @@ class Held(Exception):
 
 class Moved(Held):
     """The author pushed since the review was made."""
+
+
+class Unreachable(Held):
+    """GitHub did not answer: the same try may work in a minute."""
 
 
 def posting():
@@ -54,13 +63,15 @@ def gh(job, *args, body=None):
         p = subprocess.run(["gh", "api", *args] + (["--input", "-"] if body is not None else []), input=json.dumps(body) if body is not None else None,
                            stdin=None if body is not None else subprocess.DEVNULL, capture_output=True, text=True, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired):
-        raise Held("GitHub could not be reached")
+        raise Unreachable("GitHub could not be reached")
     try:
         out = json.loads(p.stdout)
     except ValueError:
         out = None
     if p.returncode or out is None:
         said = out.get("message") if isinstance(out, dict) else ""
+        if not re.search(r"HTTP 4\d\d", p.stderr) or "HTTP 429" in p.stderr or "rate limit" in (said or "").lower():
+            raise Unreachable("GitHub could not be reached")
         raise Held("GitHub refused: " + (said or (p.stderr.strip().splitlines() or ["no answer"])[-1])[:200])
     return out
 
@@ -99,41 +110,72 @@ def draft(job_dir):
     for row in lines.splitlines():
         m = COMMENT.match(row)
         if m:
-            out.append([m.group(1), int(m.group(3) or m.group(2)), m.group(4)])
-        elif out and row.strip():
-            out[-1][2] += "\n" + row.strip()
+            out.append([m.group(1), int(m.group(3) or m.group(2)), m.group(4), []])
+        elif out and re.match(r"%d\.\s" % (len(out) + 1), row):  # the next comment, in a form this cannot read
+            raise Held("a line comment could not be read: " + row.strip()[:80])
+        elif out:
+            out[-1][3].append(row)
         elif row.strip() and not re.match(r"\(?(none|no )|-$", row.strip(), re.I):
             raise Held("a line comment could not be read: " + row.strip()[:80])
     credit = re.compile(r"\s*\((?:(?:security|code|ux|ui|compat|data)(?:,\s*|\s+and\s+)?)+\)\s*$")
-    return verdict, parts[0].strip(), body.strip(), [(p, n, credit.sub("", t).strip()) for p, n, t in out]
+    return verdict, parts[0].strip(), body.strip(), [(p, n, credit.sub("", (t + "\n" + textwrap.dedent("\n".join(more))).rstrip()).strip()) for p, n, t, more in out]
 
 
 def shown(job, base, head):
     """{path: lines of the new side a comment can stand on} in the diff GitHub shows."""
     tree = os.path.expanduser(job.get("worktree") or "")
-    cache = {}
-
-    def lines(path):
-        if path not in cache:
-            p = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", tree, "diff", "--no-ext-diff", "--no-textconv", "-U3", "origin/%s...%s" % (base, head), "--", path],
-                               capture_output=True, text=True, errors="replace")
-            cache[path] = set()
-            for a, n in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", p.stdout, re.M):
-                cache[path].update(range(int(a), int(a) + int(n or 1)))
-        return cache[path]
-    return lines
+    # The whole diff at once: git sees that a file was renamed only when it is given both names.
+    p = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", tree, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "-M", "-U3",
+                        "origin/%s...%s" % (base, head)], capture_output=True, text=True, errors="replace")
+    if p.returncode:
+        raise Held("the change could not be compared with %s here" % base)
+    out, path, old, new = {}, None, 0, 0
+    for row in p.stdout.split("\n"):
+        m = re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", row) if not (old or new) else None
+        if m:
+            old, new = int(m.group(1) or 1), int(m.group(3) or 1)
+            out.setdefault(path, set()).update(range(int(m.group(2)), int(m.group(2)) + new))
+        elif old or new:  # inside a hunk, where a line may look like a file's name
+            old, new = old - (row[:1] in " -" and row != ""), new - (row[:1] in " +" and row != "")
+        elif row.startswith("+++ "):
+            path = row[4:].rstrip("\t").strip('"')[2:]
+    return lambda path: out.get(path, set())
 
 
 def green(job, head):
     """Whether the pull request's own checks ran on this commit and all passed."""
-    runs = gh(job, "repos/%s/commits/%s/check-runs?per_page=100" % (job["remote"], head)).get("check_runs") or []
+    runs, total = [], 1
+    for page in range(1, 11):
+        got = gh(job, "repos/%s/commits/%s/check-runs?per_page=100&page=%d" % (job["remote"], head, page))
+        runs, total = runs + (got.get("check_runs") or []), got.get("total_count") or 0
+        if len(runs) >= total or not got.get("check_runs"):
+            break
+    if len(runs) < total:  # not all seen, so nothing is known
+        return False
     old = gh(job, "repos/%s/commits/%s/status" % (job["remote"], head))
     ok = all(r.get("status") == "completed" and r.get("conclusion") in ("success", "neutral", "skipped") for r in runs)
     return ok and (old.get("state") == "success" or not old.get("statuses")) and bool(any(r.get("conclusion") == "success" for r in runs) or old.get("statuses"))
 
 
+@contextlib.contextmanager
+def alone():
+    """One review at a time: the listener and a session of the user may want to post the same one."""
+    with open(os.path.join(board.home(), "reviews.lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def login(x):
+    return (x.get("user") or {}).get("login")   # null for an account that was deleted
+
+
 def post(job_dir, chosen=None, leave=()):
     """Post the review of the job's current round. (event, number of line comments, address)."""
+    with alone():
+        return post_now(job_dir, chosen, leave)
+
+
+def post_now(job_dir, chosen, leave):
     job = repos.read(os.path.join(job_dir, "job.json"))
     if job.get("type") != "review" or job.get("status") != "post-review":
         raise Held("this job has no review to post now")
@@ -150,7 +192,7 @@ def post(job_dir, chosen=None, leave=()):
         raise Moved("the author pushed since this review was made")
     me = gh(job, "user")["login"]
     event = chosen or ("APPROVE" if verdict == "APPROVE" else "COMMENT")
-    if now["user"]["login"] == me:  # GitHub takes nothing else on one's own
+    if login(now) == me:  # GitHub takes nothing else on one's own
         event = "COMMENT"
     elif event == "APPROVE" and not chosen and (now.get("draft") or (now["head"].get("repo") or {}).get("full_name") != now["base"]["repo"]["full_name"] or not green(job, head)):
         event = "COMMENT"
@@ -168,7 +210,7 @@ def post(job_dir, chosen=None, leave=()):
         json.dump(review, f, indent=2, ensure_ascii=False)
     where = "repos/%s/pulls/%s/reviews" % (job["remote"], pr["number"])
     # Posted, but not noted, by a try that was cut off: then it is there already.
-    done = next((r for r in gh(job, where + "?per_page=100") if r["user"]["login"] == me and r.get("commit_id") == head and (r.get("body") or "").strip() == body.strip()), None)
+    done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() == body.strip()), None)
     done = done or gh(job, "--method", "POST", where, body=review)
     say(job_dir, "status=posted", "waiting_on=other", "wait=Author's turn · #%s" % pr["number"], "--chip", str(n), "id=%s" % done["id"])
     return event, len(here), done.get("html_url") or pr["url"]
@@ -181,6 +223,13 @@ def say(job_dir, *changes):
 
 
 # ---- the next round ----
+
+def overtaken(job_dir):
+    """Keep a review the author never got to see: the next round still owes its points."""
+    n = repos.read(os.path.join(job_dir, "job.json")).get("round") or 1
+    os.makedirs(os.path.join(job_dir, "round-%d" % n), exist_ok=True)
+    shutil.copyfile(os.path.join(job_dir, "decision.md"), os.path.join(job_dir, "round-%d" % n, "not-posted.md"))
+
 
 def ask_again(job, by):
     """What to answer when someone asks for another look, and whether a new round is due."""

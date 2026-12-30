@@ -274,23 +274,30 @@ def fit(text, ref):
 
 
 def next_round(message, refs):
-    """The answer when someone of the team asks for another look at a review that was posted; None for anything else."""
+    """The answer when someone of the team asks for another look at a review that was posted; None for anything
+    else, and False when they ask for the review of another pull request, which is a request of its own."""
     if message.get("own") is not True or not autostart.settings():
         return None
     posted = [(d, j) for d, j in board.every_job(board.home()) if j.get("source") in refs and j.get("type") == "review" and j.get("status") == "posted"]
     if not posted or {r["kind"] for r in sort(message) if r["kind"] in WORK} != {"review"}:  # another look, and nothing else
         return None
+    meant = {("%s/%s" % m.groups()[:2]).lower() + "#" + m.group(3) for m in PR.finditer(message["text"])}
+    if meant:
+        posted = [(d, j) for d, j in posted if "%s#%s" % (str(j.get("remote")).lower(), (j.get("pr") or {}).get("number")) in meant]
+        if not posted:
+            return False
     said = []
     for d, job in posted:
+        later(message, os.path.join(d, "said-later.md"))  # what is said about the comments belongs to the round, whenever it starts
         if job["source"] in reviews.rounds_due():
             said.append("The next round is already waiting to start.")
             continue
         try:
-            answer, starts_ = reviews.ask_again(job, message.get("who") or "")
-        except reviews.Held as x:
-            answer, starts_ = "I could not look at the pull request just now: %s. Ask me again later." % x, False
-        if starts_:  # what the author says about the comments belongs to the round
-            later(message, os.path.join(d, "said-later.md"))
+            answer, _ = reviews.ask_again(job, message.get("who") or "")
+        except reviews.Held as x:  # why is not for everyone: it may name an account
+            answer = "I could not look at the pull request just now. Ask me again later."
+            if not isinstance(x, reviews.Unreachable):
+                autostart.note(job["source"], "I was asked to look again at %s %s, and could not: %s" % (board.code(job), board.name(job), x))
         said.append(answer)
     return "\n".join(said)
 
@@ -318,7 +325,9 @@ def handle(message, source):
             if state["review"] and PR.search(message["text"]):  # the address that was asked for
                 requests = [{"kind": "review", "summary": "", "urgent": False}]
             else:
-                reply = next_round(message, state["refs"]) or again(message, state["refs"])
+                reply = next_round(message, state["refs"])
+                if reply is None:
+                    reply = again(message, state["refs"])
                 if reply:  # one thread, one job
                     return done(reply)
                 requests = sort(message)
