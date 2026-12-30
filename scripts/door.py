@@ -524,7 +524,7 @@ def fit(ref, only, words):
     except OSError:
         written = ""
     names = locked.not_for(only, plain=False)
-    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), written) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
+    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), " ".join([written] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
         return ""
     return words
 

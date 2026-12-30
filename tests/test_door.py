@@ -527,6 +527,10 @@ class Events(Doors):
         ref, d, job = self.begun()
         self.repo("secret-app")
         only = connections.scope("bot")
+        with mock.patch.dict(door.about_owner, at=time.time(), words={"corp", "ann"}):  # as from ann@corp.com
+            self.assertTrue(door.fit(ref, dict(only, **{"corp-web": ("x", "corp/corp-web")}), "corp-web needs a test"))
+            self.assertFalse(door.fit(ref, only, "corp needs a test"))
+            self.assertFalse(door.fit(ref, dict(only, **{"corp-web": ("x", "corp/corp-web")}), "ask ann at corp"))
         self.assertTrue(door.fit(ref, only, "a hidden button"))  # a word, and the name of a repo
         for bad in ("use ghp_" + "a" * 36, "write to someone@else.example", "see o/hidden", "as in secret-app"):
             self.assertEqual(door.fit(ref, only, bad), "", bad)
