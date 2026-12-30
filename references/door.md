@@ -19,7 +19,7 @@ How a program on this machine asks foundry for work and hears what becomes of it
 | `again` | `pull_request`, `from`, `by` (who asks) | the job, with `due` (whether another round starts) and `why`. A review the Slack listener began ends then, and a new one takes its place: the answer is a request. One of the user's own is left to them |
 | `answer` | `job`, `question` (its number), `decision` (one sentence), `by` | which questions of the job are still `open`. Who may decide is for the program to know. 409 when the user decided it, or took the job over |
 | `remember` | `words`, `repo` or none, `from` | keeps a proposed rule until the user weighs it. It changes nothing by itself |
-| `status` | `job`, or `pull_request`, or `refs`, or `repo`, or nothing | a job; the pull request as it stands on GitHub, with `missing` (what still stops an approval); requests; or all that goes on and waits |
+| `status` | `job`, or `pull_request`, or `refs`, or `repo`, or nothing | a job; the pull request as it stands on GitHub, with `missing` (what still stops an approval); requests; or all that goes on and waits. With `repo` also its `pull_requests`: the 50 open ones changed last, each with its `review` here; null when GitHub does not answer |
 | `repos` | | the repos the key opens, with what people call them |
 
 `from` is `{id, thread, link, who, where}`: the program's own id of the message (needed), and where it was said. It comes back with every event, so the program needs no memory of its own to find the thread.
