@@ -24,7 +24,7 @@ class Case(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = os.path.realpath(self.tmp.name)
         self.old, os.environ["FOUNDRY_HOME"] = os.environ.get("FOUNDRY_HOME"), self.home
-        self.live, self.launched, self.stopped, self.fail = {}, [], [], None
+        self.live, self.launched, self.stopped, self.broken = {}, [], [], None
         self.kept = {n: getattr(sessions, n) for n in ("everyone", "launch", "stop")}
         sessions.everyone = lambda: self.live
         sessions.launch = self.launch
@@ -40,8 +40,8 @@ class Case(unittest.TestCase):
         self.tmp.cleanup()
 
     def launch(self, prompt, cwd, options=(), env=None):
-        if self.fail:
-            return self.fail, None
+        if self.broken:
+            return self.broken, None
         sid = "abcdef%02d" % len(self.launched)
         self.launched.append((prompt, cwd, list(options)))
         self.live[sid] = {"id": sid, "sessionId": sid + "-0000", "kind": "background", "state": "working"}

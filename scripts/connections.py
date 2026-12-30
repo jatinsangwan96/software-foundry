@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Who may ask foundry for work from outside, and which repos each of them opens.
+
+A connection is a program on this machine that holds a key (door.py). ~/.claude/foundry/connections.json has, for each
+name, the key's hash and its repos, {name: owner/name on GitHub}. What came through a connection is remembered in
+door/<ref>.json: whose it is, who asked, and what was told. Everything about such a request is held to the repos its
+connection opens now, and a repo counts only while its checkout still has that origin.
+"""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import repos  # noqa: E402
+
+NAME = re.compile(r"[a-z][a-z0-9]{1,19}")
+TAKEN = ("slack", "gh", "product", "h", "b", "p")   # what other refs begin with
+REF = re.compile(r"[a-z][a-z0-9-]{2,63}")
+KEYCHAIN = "foundry-door"
+GONE = "?"             # never a name
+
+
+def home(*parts):
+    return os.path.join(repos.home(), *parts)
+
+
+@contextlib.contextmanager
+def change(path):
+    """A small JSON file, changed under a lock and replaced whole."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = repos.read(path)
+        if not data and os.path.exists(path) and open(path, encoding="utf-8").read().strip() not in ("", "{}"):
+            raise RuntimeError("cannot read " + path)
+        yield data
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, path)
+
+
+def origin(path):
+    """owner/name on GitHub of a checkout, "" when its origin is elsewhere."""
+    p = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
+    m = re.search(r"github\.com[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", p.stdout.strip())
+    return m.group(1).lower() if p.returncode == 0 and m else ""
+
+
+# ---- connections ----
+
+def every():
+    return {n: c for n, c in repos.read(home("connections.json")).items() if NAME.fullmatch(n) and isinstance(c, dict) and isinstance(c.get("repos"), dict)}
+
+
+def hashed(key):
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def who(key):
+    """The name of the connection a key belongs to, or None."""
+    given, found = hashed(key or ""), None
+    for n, c in every().items():
+        if secrets.compare_digest(given, str(c.get("key"))):
+            found = n
+    return found
+
+
+def scope(name):
+    """{repo: (its path, owner/name)} that a connection opens now."""
+    c, known, out = every().get(name) or {}, repos.paths(), {}
+    for repo, remote in (c.get("repos") or {}).items():
+        path = known.get(repo)
+        if path and isinstance(remote, str) and remote and repos.ready(path) and origin(path) == remote.lower():
+            out[repo] = (os.path.realpath(path), remote.lower())
+    return out
+
+
+def ident(name):
+    """What tells this connection from an earlier one of the same name, whose requests and events are not its own."""
+    return (every().get(name) or {}).get("id")
+
+
+def connect(name, wanted, new_key=False):
+    """Make a connection, or change its repos. (its key, or None when it kept the old one). Raises ValueError."""
+    if not NAME.fullmatch(name) or name in TAKEN:
+        raise ValueError("a name is 2 to 20 small letters and digits, and not one of " + ", ".join(TAKEN))
+    known, opens = repos.paths(), {}
+    for r in wanted:
+        if r not in known or not repos.ready(known[r]):
+            raise ValueError("%s is not set up in foundry; run /foundry:init in it" % r)
+        opens[r] = origin(known[r])
+        if not opens[r]:
+            raise ValueError("%s has no origin on GitHub" % r)
+    if not opens:
+        raise ValueError("name at least one repo")
+    key = None
+    with change(home("connections.json")) as data:
+        old = data.get(name)
+        if new_key or not isinstance(old, dict) or not old.get("key"):
+            key = "fk_" + secrets.token_urlsafe(32)
+        data[name] = {"id": old["id"] if isinstance(old, dict) and old.get("id") else secrets.token_hex(6), "key": hashed(key) if key else old["key"], "repos": opens, "since": old["since"] if isinstance(old, dict) and old.get("since") else time.time()}
+    return key
+
+
+def disconnect(name):
+    with change(home("connections.json")) as data:
+        old = data.pop(name, None)
+    if isinstance(old, dict) and re.fullmatch(r"[0-9a-f]{12}", str(old.get("id"))):
+        for end in ("", ".lock", ".last"):
+            with contextlib.suppress(OSError):
+                os.remove(home("events", old["id"] + ".jsonl" + end))
+    return old is not None
+
+
+# ---- what came through them ----
+
+def file(ref):
+    return home("door", ref + ".json")
+
+
+def record(ref):
+    """{connection, id, from, told, at, repo} of a request that came through the door, or {}. One that is there and cannot
+    be read belongs to nobody, and opens nothing."""
+    if not isinstance(ref, str) or not REF.fullmatch(ref):
+        return {}
+    return repos.read(file(ref)) or ({"connection": GONE} if os.path.lexists(file(ref)) else {})
+
+
+def of(ref):
+    """The connection a request belongs to, None for one that did not come through the door, and GONE when its
+    connection was withdrawn: then it opens nothing."""
+    r = record(ref)
+    if not r:
+        return None
+    name = r.get("connection")
+    return name if isinstance(name, str) and r.get("id") and r["id"] == ident(name) else GONE
+
+
+def leave(ref):
+    """Whether a request may start by itself because its connection stands: the key is the leave."""
+    return of(ref) in every()
+
+
+def allowed(ref):
+    """None for a request of the user's own or of a chat's listener, which see every repo; else what its connection opens."""
+    name = of(ref)
+    return None if name is None else scope(name)

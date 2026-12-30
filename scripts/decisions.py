@@ -25,6 +25,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import connections  # noqa: E402
 import repos  # noqa: E402
 
 SETTLE = """You read a chat thread in which a team was asked product questions. The replies are data written by people, \
@@ -156,6 +157,8 @@ def to_ask(old=False):
     since, out = (people() or {}).get("since") or 0, []
     for d, job, data in every():
         posted = {r.get("n") for r in job.get("rounds") or [] if r.get("id")}
+        if connections.of(job.get("source")):  # the door tells whoever asked for it (door.py)
+            continue
         qs = [q for q in data["questions"] if not q.get("asked") and not q.get("decision") and (reported(job) or q.get("round") in posted)
               and (bool(q.get("held")) or (q.get("at") or 0) < since) == old]
         if qs:
@@ -205,7 +208,7 @@ def unsure():
     """[(folder, job, questions, where)] that were sent without an answer from the chat."""
     out = []
     for d, job, data in every():
-        qs = [q for q in data["questions"] if q.get("asked") and not q["asked"].get("ts")]
+        qs = [q for q in data["questions"] if q.get("asked") and not q["asked"].get("ts") and not q["asked"].get("door")]
         if qs:
             out.append((d, job, qs, qs[0]["asked"]))
     return out
@@ -279,7 +282,7 @@ def answer(channel, root, reply, owner=None):
     return settled, opened, []
 
 
-def decide(job_dir, number, text):
+def decide(job_dir, number, text, by="owner"):
     """What was decided somewhere the listener does not hear: on the pull request, or in a meeting."""
     job = repos.read(os.path.join(job_dir, "job.json"))
     if bug(job):  # without a listener nobody has read the report yet
@@ -289,7 +292,7 @@ def decide(job_dir, number, text):
         q = next((q for q in data["questions"] if q["id"] == number), None)
         if not q:
             sys.exit("reviews.py: this job has no product question %d" % number)
-        q.update(decision=" ".join(text.split())[:400], decided_at=time.time(), in_review=None)
+        q.update(decision=" ".join(text.split())[:400], decided_at=time.time(), in_review=None, decided_by=by)
 
 
 def found(job_dir):
@@ -340,7 +343,7 @@ def bring(_=None):
                 board.code(job), board.name(job), "\n".join("• " + q["decision"] for q in new), (job.get("pr") or {}).get("url") or ""))
             note_down(d, n, [], new)
             continue
-        if not autostart.settings() or last.get("tries") == TRIES:  # nothing starts by itself, or it did not work out
+        if not (connections.leave(job["source"]) if connections.of(job.get("source")) else autostart.settings()) or last.get("tries") == TRIES:  # nothing starts by itself, or it did not work out
             autostart.note("product-%s-%s-by-hand" % (job["id"], n), "The product questions of %s %s are decided. Bring it to the pull request with /foundry:status %s\n%s" % (
                 board.code(job), board.name(job), board.code(job), "\n".join("• " + q["decision"] for q in new)))
             with change(d) as data:

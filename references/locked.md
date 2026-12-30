@@ -1,6 +1,6 @@
 # A locked session
 
-A request that started by itself (`intake/chat.md` § Starting by itself) runs in a locked session. It reads and prepares; it changes nothing outside its job folder. Nobody is watching, and nobody can unlock it: the user's yes opens a new, ordinary session. The lock is enforced by Claude Code and the system (`scripts/locked.py`), so what it refuses stays refused: do not look for a way around, do what this page says instead.
+A request that came from a chat (`intake/chat.md` § Starting by itself) or through the door (`door.md`) runs in a locked session. It reads and prepares; it changes nothing outside its job folder. Nobody is watching, and nobody can unlock it: the user's yes opens a new, ordinary session. The lock is enforced by Claude Code and the system (`scripts/locked.py`), so what it refuses stays refused: do not look for a way around, do what this page says instead.
 
 ## How far each kind goes
 
@@ -15,9 +15,18 @@ A request that started by itself (`intake/chat.md` § Starting by itself) runs i
 
 At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gives, print the job's state, and **end the session**. Do not show a question or start the next step: the user answers on the job's page, or with `/foundry:status <code>`, and that takes it from there. A review differs when `reviews.py posting` says **on**: set `waiting_on=null` and `wait="Being posted"` instead, and it is posted once you have ended.
 
+## A request from the door
+
+Your system prompt says so when it is one. The job is made already, and you start with `/foundry:status <code>` at `intake`: `request.md` and `pictures/` are written, and the backlog line is linked. Skip those steps, take `kind` as given (correct it with `board.py set` when the words clearly mean another), give the job a better `name` when the first words are not one, and go on from there: a review with review-jobs.md § intake from step 1 (its `run_code` stays false), anything else with **spec**.
+
+- **You may read** this job's folder, the repos `repos.py list` shows, their folders under `~/.claude/foundry/repos/`, and the lessons in the folder your system prompt names. The system refuses everything else: other repos, other jobs, the backlog. There is nothing to find a way around: say in `Unknowns:` what you would have needed.
+- **On GitHub** only those repos: name one in every `gh` command (`--repo owner/name`, or its address). A search takes plain words. No `closingIssuesReferences` or project fields: they show other repos; the linked issues are in the description. A partner pull request in another repo cannot be read; say so.
+- When the job has no repo, choose from `repos.py list` alone. When none fits, set `waiting_on=you` and say so in `wait`, without guessing at repos that may exist.
+- What you write may be told in a chat: the brief's `summary`, a question's `## Answer`, `## In the thread` and product questions. So nothing about the person who runs foundry, no paths of this machine, no keys.
+
 ## A later round of a review
 
-`/foundry:status <code>` in a locked session is a new round of a review that was posted, for one of two reasons. Do only that job, and look first which one it is.
+`/foundry:status <code>` in a locked session, for a job at `posted`, is a new round of a review that was posted, for one of two reasons. Do only that job, and look first which one it is.
 
 - **A new head:** the author pushed, and someone asked for another look. Follow review-jobs.md § posted for a new head, with two changes: move the worktree by removing it and adding it again at the new head (`worktree remove --force`, then `worktree add --detach`), and read `said-later.md` without asking about it. It ends at `post-review` like the first round.
 - **The same head, and product questions were decided** (`product.json` has a `decision` without `in_review`, and no question without a `decision`): review-jobs.md § posted for that case. Leave the worktree as it is, run no reviewers, and go straight to approve. It ends at `post-review` too. Never write `product.json`.

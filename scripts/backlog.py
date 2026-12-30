@@ -212,6 +212,18 @@ def add(repo, text, kind="feature", start="", ref=None):
     return ref, line.strip(), None
 
 
+def set_auto(ref):
+    """A request that was kept for later may start by itself now, in a locked session. Its state, or None."""
+    with Backlog() as b:
+        item = b.find(ref)
+        if item and item["state"] == "open" and not item["auto"]:
+            mark(b, item, " ", ref=True)
+            m = re.match(r"^(- \[.\] (?:\([^()\n]+\) )?(?:\[(?:hotfix|review)\]\s*)*)", b.lines[item["n"]])
+            b.lines[item["n"]] = m.group(1) + "[auto] " + b.lines[item["n"]][m.end():]
+            b.save()
+        return item and item["state"]
+
+
 def cmd_add(args):
     pos, opt = options(args, {"--auto", "--now"}, {"--type", "--ref"})
     if len(opt.keys() & {"--auto", "--now"}) == 2:
@@ -255,6 +267,12 @@ def cmd_list(args):
                                           "job %s was created but not linked" % job if job else "no job"))
 
 
+def through_the_door(ref):
+    """Whether a request belongs to a connection that stands. One whose key was withdrawn is the user's to take up or not."""
+    import connections
+    return connections.leave(ref)
+
+
 def cmd_take(args):
     pos, opt = options(args, set(), {"--ref", "--repo"})
     ref, repo = opt.get("--ref"), opt.get("--repo")
@@ -265,6 +283,8 @@ def cmd_take(args):
             item = b.find(ref)
             if not item:
                 die("no request has the ref " + ref, 3)
+            if through_the_door(ref):
+                die("%s came from another program and runs in a locked session: start it on the backlog page" % ref)
             if item["state"] == "taken":
                 job = job_for(ref)
                 die("%s is already taken; %s" % (ref, "job %s was created from it, so run: backlog.py link %s %s"
@@ -272,7 +292,7 @@ def cmd_take(args):
             if item["state"] == "done":
                 die("%s is already done: %s" % (ref, b.lines[item["n"]].strip()))
         else:
-            item = next((i for i in b.items() if i["state"] == "open" and (not repo or (i["repo"] or ANY) == repo)), None)
+            item = next((i for i in b.items() if i["state"] == "open" and (not repo or (i["repo"] or ANY) == repo) and not through_the_door(i["ref"])), None)
             if not item:
                 die("nothing open" + (" for " + repo if repo else ""), 3)
         mark(b, item, "~", ref=True)

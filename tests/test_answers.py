@@ -97,10 +97,10 @@ class Saving(Case):
 
     def test_a_start_that_failed_can_be_tried_again(self):
         self.plan()
-        self.fail = "no claude"
+        self.broken = "no claude"
         self.refused(502, "approve")
         self.assertEqual(self.now()["state"], "failed")
-        self.fail = None
+        self.broken = None
         self.give("approve")
 
     def test_a_session_of_the_user(self):
@@ -147,7 +147,7 @@ class Taking(Case):
 
     def test_an_old_answer_never_stops_a_later_session(self):
         d = self.plan()
-        self.fail = "no claude"
+        self.broken = "no claude"
         self.refused(502, "approve")
         self.board("set", d, "status=queued", "waiting_on=null")  # approved in a terminal instead
         self.assertEqual(self.take("the-builder")[0], 3)

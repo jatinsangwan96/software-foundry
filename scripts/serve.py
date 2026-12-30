@@ -59,7 +59,9 @@ import board  # noqa: E402
 import repos  # noqa: E402
 import answers  # noqa: E402
 import autostart  # noqa: E402
+import connections  # noqa: E402
 import decisions  # noqa: E402
+import door  # noqa: E402
 import launchd  # noqa: E402
 import places  # noqa: E402
 from sessions import clean_env, everyone, running  # noqa: E402
@@ -132,7 +134,7 @@ def view(sessions):
             continue
         row = {k: i[k] for k in ("ref", "repo", "type", "text")}
         prefix = i["ref"].split("-")[0]
-        row["source"] = SOURCES.get(prefix, "By hand") if "-" in i["ref"] else "By hand"
+        row["source"] = SOURCES.get(prefix) or (connections.record(i["ref"]).get("connection") or "by hand").capitalize() if "-" in i["ref"] else "By hand"
         row["status"], row["job"], row["session"], row["error"] = "open", None, None, None
         known = s and s.get("session") and (live is None or s["session"] in live)
         if known and not s.get("auto"):  # a session that started by itself is locked: there is nothing to answer in it
@@ -151,7 +153,7 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
-        row["auto"] = (i["now"] or auto and i["auto"]) and not s and row["status"] == "open"
+        row["auto"] = (i["now"] or i["auto"] and (auto or connections.leave(i["ref"]))) and not s and row["status"] == "open"
         if row["auto"]:  # it starts by itself: say what it waits for
             held = autostart.no_room(sessions)[0] if held is None else held
             row["held"] = held
@@ -217,6 +219,8 @@ def handler(port, read_only, hurry=lambda: None):
                 return self.reply(200, {"notes": autostart.notes()[:50], "token": token})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
+            if path.startswith("/door/"):
+                return self.door(path[len("/door/"):], {})
             if path == "/api/job":
                 jid = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("id", [""])[0]
                 job = answers.view(jid, everyone())
@@ -232,6 +236,37 @@ def handler(port, read_only, hurry=lambda: None):
             return self.file(path)
 
         do_HEAD = do_GET
+
+        def door(self, what, given):
+            """A request of a program that holds a key. Never from a web page: a browser says where it comes from."""
+            m = re.fullmatch(r"Bearer (fk_[\w-]{20,80})", self.headers.get("Authorization", ""))
+            name = m and connections.who(m.group(1))
+            if self.headers.get("Host") not in hosts or self.headers.get("Origin") is not None or self.headers.get("Sec-Fetch-Site") is not None or not name:
+                return self.reply(403, {"error": "This needs a key: /foundry:connect makes one."})
+            if read_only:
+                return self.reply(403, {"error": "This is a preview, so it takes nothing."})
+            try:
+                if given is not None:  # a GET
+                    after = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("after", ["0"])[0]
+                    if what != "events" or not re.fullmatch(r"\d{1,15}", after):
+                        raise door.Refused(404, "There is no such thing here.")
+                    return self.reply(200, door.events(name, int(after)))
+                try:
+                    size = int(self.headers.get("Content-Length", 0))
+                    given = json.loads(self.rfile.read(size)) if 0 < size <= 70 * 1024 * 1024 else None
+                except (ValueError, RecursionError):
+                    given = None
+                if not isinstance(given, dict):
+                    raise door.Refused(400, "The request could not be read.")
+                out = door.handle(name, what, given)
+                if what in ("add", "start", "again"):
+                    hurry()
+                self.reply(200, out)
+            except door.Refused as x:
+                self.reply(x.code, dict(x.more, error=str(x)))
+            except (Exception, SystemExit) as x:
+                fault("the door could not do %s: %s" % (what if what in door.REQUESTS else "something", type(x).__name__))
+                self.reply(500, {"error": "It could not be done."})
 
         def mockup(self, name):
             d = next((d for d, _ in board.every_job(backlog.home()) if os.path.basename(d) == name), None)
@@ -268,6 +303,8 @@ def handler(port, read_only, hurry=lambda: None):
 
         def do_POST(self):
             self.close_connection = True
+            if self.path.startswith("/door/"):
+                return self.door(self.path[len("/door/"):].split("?")[0], None)
             origin = self.headers.get("Origin", "")
             if (self.headers.get("Host") not in hosts or origin not in {"http://" + h for h in hosts}
                     or not secrets.compare_digest(self.headers.get("X-Foundry-Token", "").encode(), token.encode())):
@@ -385,7 +422,7 @@ def round_(sessions):
         except OSError:  # another server is at it
             return False
         for what, do in (("post a review", lambda: autostart.finish(sessions)), ("read the product questions of a bug", decisions.collect), ("bring back what was decided", decisions.bring),
-                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill), ("look for a newer version", newer)):
+                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill), ("tell the door what is new", lambda: door.tell(sessions)), ("look for a newer version", newer)):
             try:
                 do()
             except (Exception, SystemExit) as x:

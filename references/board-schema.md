@@ -12,6 +12,9 @@
   repos.json                     {repo name: path of its main checkout}, written by scripts/repos.py; /foundry:init adds each repo
   answers/<id>.json              what the user answered on a job's page, until it is carried out; <id>-asks.json: what they asked about it.
                                  Written only by scripts/answers.py, and closed to locked sessions
+  connections.json               who may ask through the door: for each name the hash of its key and its repos (scripts/connections.py)
+  door/<ref>.json, .md           a request that came through the door: whose it is, who asked, what was told; its words, and its pictures in door/<ref>/
+  events/<name>.jsonl            what each connection is told, by number, for 30 days; written by scripts/door.py
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
@@ -95,6 +98,7 @@
   "needs": [],
   "interventions": [],
   "asked_by": null,
+  "taken_over": false,
   "history": [{ "at": "ISO-8601", "status": "intake" }],
   "created": "ISO-8601",
   "updated": "ISO-8601"
@@ -119,7 +123,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 `source` is the ref of the backlog line the job came from, or `null` when it was started directly.
 
-`history` has a line for every change of status, and `asked_by` (`{session, at}`) is the session that brought the job to the stop it is at; the board script writes both.
+`history` has a line for every change of status, and `asked_by` (`{session, at}`) is the session that brought the job to the stop it is at. `taken_over` is true once a session that is not locked wrote to the job: from then on the door tells its state only. The board script writes all three.
 
 `waiting_on` is `"you"`, `"other"` (a human reviewer, CI or another job) or `null`. `wait` is the one-line reason the board shows.
 

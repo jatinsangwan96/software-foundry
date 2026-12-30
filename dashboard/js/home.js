@@ -4,11 +4,12 @@ import {code, nameOf, place as where, doing, wholeJobs, answerable} from "/js/jo
 /* The commands and agents come from the plugin's own files (/api/plugin). Only what those files do not
    say is written here: how commands are grouped, and what each option means. A command missing from
    GROUPS still shows, under "Other". */
-const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "listen"]]];
+const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "connect", "listen"]]];
 const OPTIONS = {
   new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "keep it in the backlog instead of starting now"]],
   next: [["ref", "one exact request, by the code in its {ref:…}"], ["repo", "the next request for that repo"]],
   board: [["stop", "stop serving these pages"]],
+  connect: [["name", "give a program on this Mac a key, and choose the repos it opens"], ["list", "who holds a key, and what it opens"], ["name off", "withdraw it"]],
   listen: [["setup", "make the bot and connect it, step by step"], ["start", "listen in the background, from login on"], ["stop", "stop listening"], ["status", "whether it is connected, and what waits"], ["auto on", "let requests from the chat start by themselves"], ["auto off", "stop that"], ["answers on", "answer questions in the chat without asking you first; answers off stops it"], ["decisions names", "who decides on the product: questions of a review or a bug are asked in its thread, tagging one of them; decisions off stops it"], ["watch #channel", "tagging you there asks for the review of a pull request; watch off #channel stops it"], ["posting on", "post finished reviews without asking"], ["posting off", "ask before posting one"], ["hello", "write how the bot introduces itself in a new channel"]],
   init: [["--refresh", "check an existing setup again and keep your choices"]],
 };

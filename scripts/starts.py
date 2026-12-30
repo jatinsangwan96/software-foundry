@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -19,6 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import backlog  # noqa: E402
+import board  # noqa: E402
+import connections  # noqa: E402
 import locked  # noqa: E402
 import repos  # noqa: E402
 import sessions as claude_sessions  # noqa: E402
@@ -121,8 +124,9 @@ def start(refs, sessions, auto=False, now=False):
             return "It already has a job."
         if item["state"] == "taken":
             return "A session has already taken it."
+        locked_ = auto or bool(connections.of(ref))  # whoever pressed start
         try:
-            if not sessions.claim(ref, auto, now):
+            if not sessions.claim(ref, locked_, now):
                 return STARTING
             with backlog.Backlog() as b:
                 line = b.find(ref)
@@ -137,7 +141,7 @@ def start(refs, sessions, auto=False, now=False):
             error, session = launch(ref, item, known, auto)
         except Exception as e:  # a ref must never stay claimed
             error = "It could not be started: %s" % e
-        sessions.put(ref, session, error, auto, now=now)
+        sessions.put(ref, session, error, locked_, now=now)
         return error
 
     with ThreadPoolExecutor(5) as pool:
@@ -146,6 +150,8 @@ def start(refs, sessions, auto=False, now=False):
 
 def again(ref, code, sessions, round_):
     """Start the next round of a review, locked like the first. An error, or None."""
+    if connections.allowed(ref) == {}:
+        return "Its connection opens no repo any more."
     if not sessions.claim(ref, True):
         return STARTING
     try:
@@ -157,7 +163,45 @@ def again(ref, code, sessions, round_):
     return error
 
 
+def make(ref, item, known):
+    """The job of a request from the door, made here: its session may see this one folder and no other. (error, its code)."""
+    import door
+    d, job = next(((d, j) for d, j in board.every_job(backlog.home()) if j.get("source") == ref), (None, None))
+    if not job:
+        fields, text = door.job_fields(ref, item, known)
+        if fields is None:
+            return text, None
+        p = subprocess.run([sys.executable, os.path.join(HERE, "board.py"), "new", door.slug(item["text"]), *fields, "source=" + ref, "--text"], input=text, capture_output=True, text=True, env=dict(os.environ, FOUNDRY_BY="foundry"))
+        if p.returncode:
+            return "Its job could not be made: " + p.stderr.strip()[-200:], None
+        d = p.stdout.split("\n")[0]
+        job = repos.read(os.path.join(d, "job.json"))
+        door.furnish(d, ref, item)
+    with backlog.Backlog() as b:
+        line = b.find(ref)
+        if line and line["state"] != "done":
+            backlog.mark(b, line, "x", ref=True, suffix=" → " + job["id"])
+            b.save()
+    return None, board.code(job)
+
+
 def launch(ref, item, known, auto=False):
+    if connections.of(ref):  # whoever starts it: what is asked from outside runs locked, and held to what its key opens
+        only = connections.scope(connections.of(ref))
+        if item["repo"] and item["repo"] not in only:
+            return "Its connection does not open this repo any more.", None
+        if not only:
+            return "Its connection opens no repo any more.", None
+        error, code = make(ref, item, {n: p for n, (p, _) in only.items()})
+        if error:
+            return error, None
+        own, options = locked.prepare(ref)
+        error, sid = launch_session("/foundry:status " + code, own, options, {"CLAUDE_CODE_TMPDIR": locked.temp(ref)})
+        if sid is None:  # its line is gone from the backlog, so the board says it
+            import door
+            d, _ = door.job_of(ref)
+            subprocess.run([sys.executable, os.path.join(HERE, "board.py"), "set", d, "waiting_on=you", "wait=It could not be started. Go on with /foundry:status " + code], capture_output=True, env=dict(os.environ, FOUNDRY_BY="foundry"))
+        return error, sid
     m = re.search(r"github\.com/[\w.-]+/([\w.-]+)/pull/\d+", item["text"]) if item["type"] == "review" else None
     if not item["repo"] and item["type"] == "review":  # it runs in the pull request's own repo
         if not m:
