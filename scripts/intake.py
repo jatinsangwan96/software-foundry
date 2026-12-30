@@ -304,25 +304,34 @@ def repo_for(request, message, source, all_repos):
     """The one repo it is clearly for, else None: then the plan decides."""
     channel = (message.get("channel") or "").lstrip("#").lower()
     for text in (request["summary"], message["text"]):
-        hits = repos_about_text(text, all_repos)
+        hits = named(text, all_repos)
         if hits:
             return hits.pop() if len(hits) == 1 else None
+    for text in (request["summary"], message["text"]):
+        hits = repos_about_text(text, all_repos)
+        if len(hits) == 1:  # a shortened name that fits several says nothing yet
+            return hits.pop()
     hits = {r for r, i in all_repos.items() if channel and channel in
             [str(c).lstrip("#").lower() for c in (i.get(source) or {}).get("channels") or []]}
     return hits.pop() if len(hits) == 1 else None
 
 
+def number_of(request, message):
+    """The number a pull request was given by instead of its address, as in #12; only one that was really written."""
+    said = request.get("pull_request") or ""
+    m = None if PR.search(said) else re.search(r"(?:#|^\s*)(\d+)\b|\b(\d+)\s*$", said)
+    n = m and (m.group(1) or m.group(2))
+    return n if n and re.search(r"(?<!\d)%s(?!\d)" % n, message["text"]) else None
+
+
 def pull_request(request, message, only):
-    """(owner, repo, number) of the pull request meant, only when that address was really written."""
+    """(owner, repo, number) of the pull request meant, only when that address or number was really written."""
     written = [m.groups() for m in PR.finditer(message["text"])] or [m.groups() for m in PR.finditer(talk(message))]
     asked = PR.search(request.get("pull_request") or "")
     if asked and asked.groups() in written:
         return asked.groups()
-    number = re.search(r"(?:#|^\s*)(\d+)\b|\b(\d+)\s*$", request.get("pull_request") or "") if not asked else None
-    number = number and (number.group(1) or number.group(2))
-    said = {n for n in re.findall(r"(?<![\w/&])#(\d+)\b", message["text"])} | ({number} if number and re.search(r"(?<!\d)%s(?!\d)" % number, message["text"]) else set())
-    n = number if number in said else said.copy().pop() if only and len(said) == 1 else None
-    if n:  # named by its number: with the repo said beside it, or with the one address the thread has for it, the bot's own lists too
+    n = number_of(request, message)
+    if n:  # with the repo said beside it, or with the one address the thread has for it, the bot's own lists too
         near = {m.groups() for m in PR.finditer(talk(message, True)) if m.group(3) == n}
         repos_ = {home_of(r) for r in repos_about_text(message["text"], known())} - {""}
         own = {home_of(r) for r in repos_about_text("%s %s" % (request.get("pull_request") or "", request.get("about") or ""), known())} & repos_
@@ -330,12 +339,8 @@ def pull_request(request, message, only):
         fits = {p for p in near if ("%s/%s" % p[:2]).lower() in repos_} or (near if not repos_ else set())
         if len(fits) == 1:
             return fits.pop()
-        if len(repos_) == 1:
-            o, r = repos_.pop().split("/")
-            return o, r, n
-        if repos_ or near:
-            return None
-    return written[0] if only and len(set(written)) == 1 and not said - {written[0][2]} else None
+        return (*repos_.pop().split("/"), n) if len(repos_) == 1 else None
+    return written[0] if only and len(set(written)) == 1 else None
 
 
 # ---- the backlog ----
@@ -452,11 +457,19 @@ def next_round(message, refs, asked=None):
     if message.get("own") is not True or not autostart.settings():
         return None
     posted = [(d, j) for d, j in board.every_job(board.home()) if j.get("source") in refs and j.get("type") == "review" and j.get("status") == "posted"]
-    if not posted or {r["kind"] for r in asked or sort(message) if r["kind"] in WORK} != {"review"}:  # another look, and nothing else
+    if not posted:
+        return None
+    asked = asked or sort(message)
+    if {r["kind"] for r in asked if r["kind"] in WORK} != {"review"}:  # another look, and nothing else
         return None
     meant = {("%s/%s" % m.groups()[:2]).lower() + "#" + m.group(3) for m in PR.finditer(message["text"])}
-    if meant:
-        posted = [(d, j) for d, j in posted if "%s#%s" % (str(j.get("remote")).lower(), (j.get("pr") or {}).get("number")) in meant]
+    numbers = set()
+    for r in [r for r in asked if r["kind"] == "review" and number_of(r, message)]:
+        p = pull_request(r, message, False)
+        meant |= {("%s/%s#%s" % p).lower()} if p else set()
+        numbers |= set() if p else {number_of(r, message)}
+    if meant or numbers:
+        posted = [(d, j) for d, j in posted for k in [str((j.get("pr") or {}).get("number"))] if "%s#%s" % (str(j.get("remote")).lower(), k) in meant or k in numbers]
         if not posted:
             return False
     said = []

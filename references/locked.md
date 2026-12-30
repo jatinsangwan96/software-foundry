@@ -17,7 +17,10 @@ At that status set `waiting_on=you` and the `wait` drive.md or review-jobs.md gi
 
 ## A later round of a review
 
-`/foundry:status <code>` in a locked session is a new round of a review that was posted: the author pushed, and someone asked for another look. Do only that job. Follow review-jobs.md § posted for a new head, with two changes: move the worktree by removing it and adding it again at the new head (`worktree remove --force`, then `worktree add --detach`), and read `said-later.md` without asking about it. It ends at `post-review` like the first round.
+`/foundry:status <code>` in a locked session is a new round of a review that was posted, for one of two reasons. Do only that job, and look first which one it is.
+
+- **A new head:** the author pushed, and someone asked for another look. Follow review-jobs.md § posted for a new head, with two changes: move the worktree by removing it and adding it again at the new head (`worktree remove --force`, then `worktree add --detach`), and read `said-later.md` without asking about it. It ends at `post-review` like the first round.
+- **The same head, and product questions were decided** (`product.json` has a `decision` without `in_review`, and no question without a `decision`): review-jobs.md § posted for that case. Leave the worktree as it is, run no reviewers, and go straight to approve. It ends at `post-review` too. Never write `product.json`.
 
 ## What is different
 

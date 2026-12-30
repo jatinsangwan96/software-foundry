@@ -431,12 +431,12 @@ def check(tool, given, ref):
         raise No("agents of a locked session work in the same place as it: leave out isolation")
     if tool in ("Write", "Edit"):
         path, (d, _) = given.get("file_path") or "", own_job(ref)
-        for root, not_this in ((folder(ref), "lock.json"), (d, "job.json")):
+        for root, not_this in ((folder(ref), ("lock.json",)), (d, ("job.json", "product.json"))):
             if root and inside(path, root):
                 parts = os.path.relpath(os.path.realpath(path), root).split(os.sep)
-                if parts[-1] != not_this and not any(p.startswith(".") or p.upper().startswith("CLAUDE") for p in parts):  # nothing Claude Code would load
+                if parts[-1].lower() not in not_this and not any(p.startswith(".") or p.upper().startswith("CLAUDE") for p in parts):  # nothing Claude Code would load
                     return None
-        raise No("a locked session writes only in its own job folder" + (": " + d if d else ", which board.py new makes") + "; job.json changes through board.py")
+        raise No("a locked session writes only in its own job folder" + (": " + d if d else ", which board.py new makes") + "; job.json changes through board.py, and product.json is not yours to write")
     if tool == "Bash":
         command = bash(given.get("command") or "", ref) or given.get("command") or ""
         names = [n for n in hidden() if n in os.environ]

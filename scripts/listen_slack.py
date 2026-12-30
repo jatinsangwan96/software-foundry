@@ -15,7 +15,9 @@
                                     request. Alone, watch lists them
   listen_slack.py decisions [off] <#channel> <name|ID>...
                                     where product questions that a review raises are asked, and whom to tag. Alone,
-                                    decisions shows it
+                                    decisions shows it, and the older questions that were never asked
+  listen_slack.py decisions ask <job code>
+                                    ask the older questions of that review too
   listen_slack.py start | stop      keep it running in the background, from login on (macOS), or stop it
   listen_slack.py status            whether it runs, as which bot, in which channels, and what waits
   listen_slack.py run               listen in the foreground
@@ -64,6 +66,7 @@ TOKENS = {"bot": r"xoxb-\d+-\d+-[A-Za-z0-9]+", "app": r"xapp-\d-[A-Z0-9]+-\d+-[a
 CHECK = {"bot": "auth.test", "app": "apps.connections.open"}   # what each token is for, asked of Slack
 LOOK_BACK = 3 * 24 * 3600   # how old a thread may be and still be searched for a tag that was missed
 OLD_THREADS = 30 * 24 * 3600   # how much further back a thread may have begun that still gets replies
+UNSURE = 60  # seconds until a message that Slack never confirmed is looked for
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MAX_PICTURE = 10 * 1024 * 1024
 TALK = 50                   # how much of a thread is read: how it began, and what was said last
@@ -190,6 +193,7 @@ class Bot:
         from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
         self.web = WebClient(token=token("bot"), base_url=API, timeout=30)
         self.web.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
+        self.once = WebClient(token=token("bot"), base_url=API, timeout=30, retry_handlers=[])  # sends nothing twice by itself, not even when the connection breaks
         me = self.web.auth_test()
         self.id, self.name, self.team, self.bot_id = me["user_id"], me["user"], me["team_id"], me.get("bot_id")
         self.people, self.places, self.own, self.inside = {}, {}, set(), {self.id}
@@ -383,7 +387,10 @@ class Bot:
         if not e:
             return
         if e.get("decides"):
-            return self.each_try(full, name, e, self.decided)
+            if self.each_try(full, name, e, self.decided) != "on":
+                return
+            e.update(decides=False, tries=0)
+            intake.write(full, json.dumps(e))
         if not e.get("tries") and not e.get("ask") and not e.get("tagged") and not e.get("follow"):
             try:
                 self.web.reactions_add(channel=e["channel"], timestamp=e["ts"], name="eyes")
@@ -429,51 +436,73 @@ class Bot:
 
     def ask_decisions(self, _=None):
         """Ask the product questions of posted reviews in the channel chosen for them, each once."""
+        from slack_sdk.errors import SlackApiError
         at = decisions.where()
         for d, job, questions in decisions.to_ask() if at else []:
             reads = self.outside(at["channel"])
             if reads is None:
                 return
             text = decisions.words(job, questions)
-            if reads or intake.private(text, " ".join([str(job.get("remote"))] + list(repos.paths()))):
-                autostart.note("decisions-%s" % job["id"], "I did not ask the product questions of %s %s, because %s." % (board.code(job), board.name(job),
-                               "the bot is not in #%s" % at["name"] if reads == "gone" else "another company reads #%s" % at["name"] if reads else "they say something about you"))
+            why = "the bot is not in #%s" % at["name"] if reads == "gone" else "another company reads #%s" % at["name"] if reads \
+                else "they say something about you" if intake.private(text, " ".join([str(job.get("remote"))] + list(repos.paths()))) \
+                else "they hold what looks like a key or a password" if reviews.SECRET.search(text) else None
+            if not why:
+                tags = " ".join("<@%s>" % u for u in at.get("tag") or {})
+                decisions.asked(d, questions, at["channel"], "")  # noted first, or a hiccup right after it would ask them again
+                try:
+                    said = self.once.chat_postMessage(channel=at["channel"], text=(tags + "\n" + safe(text)).strip(), unfurl_links=False, unfurl_media=False)
+                except SlackApiError as x:  # Slack said no. Without any answer it may be there: find_asked looks
+                    decisions.asked(d, questions, None, None)
+                    if x.response["error"] not in CLOSED:
+                        raise
+                    why = "the bot cannot write in #%s" % at["name"]
+                else:
+                    decisions.asked(d, questions, at["channel"], said["ts"])
+                    log.info("asked %d product questions", len(questions))
+            if why:
+                autostart.note("decisions-%s" % job["id"], "I did not ask the product questions of %s %s, because %s." % (board.code(job), board.name(job), why))
+
+    def find_asked(self, _=None):
+        """Questions sent to Slack without an answer from it: look whether they are there. If not, they are asked again."""
+        for d, job, questions, channel, when in decisions.unsure():
+            if time.time() - when < UNSURE:  # it may still arrive
                 continue
-            tags = " ".join("<@%s>" % u for u in at.get("tag") or {})
-            decisions.asked(d, questions, at["channel"], "")  # noted first, or a hiccup right after it would ask them again
-            try:
-                said = self.web.chat_postMessage(channel=at["channel"], text=(tags + "\n" + safe(text)).strip(), unfurl_links=False, unfurl_media=False)
-            except Exception:
-                decisions.asked(d, questions, None, None)
-                raise
-            decisions.asked(d, questions, at["channel"], said["ts"])
-            log.info("asked %d product questions", len(questions))
+            url, words_ = (job.get("pr") or {}).get("url") or "", safe(decisions.first(questions[0]["text"]).replace("*", ""))
+            page = self.web.conversations_history(channel=channel, oldest="%.6f" % (when - 60), limit=200)
+            m = next((m for m in page["messages"] if m.get("user") == self.id and url in (m.get("text") or "") and words_ in m["text"]), None)
+            decisions.asked(d, questions, channel if m else None, m and m["ts"])
 
     def decided(self, e):
-        """A reply to product questions: kept, and once it settles one that is said, and brought to the review."""
+        """A reply to product questions: kept, and what it settles or opens again is said. What was decided reaches the
+        pull request by decisions.bring. "on" when it asked the bot for something else."""
         d = decisions.thread(e["channel"], e["thread_ts"])
         who = self.person(e["user"])
+        if e["user"] not in self.people:
+            raise RuntimeError("Slack did not say who wrote it")
+        tags = "<@%s" % self.id in (e.get("text") or "")
         if not d or e["user"] not in self.own:
-            return
-        link = self.web.chat_getPermalink(channel=e["channel"], message_ts=e["ts"])["permalink"]
-        settled = decisions.answer(d, e["channel"], e["thread_ts"], {"ts": e["ts"], "who": who, "text": plain(e.get("text"), self.id), "link": link})
-        if not settled:
-            return
-        job, more = repos.read(os.path.join(d, "job.json")), ""
-        if decisions.ready(d) and job.get("status") == "posted" and autostart.settings():
-            if not job.get("source"):
-                job["source"] = "product-" + job["id"]
-                intake.adopt(d, job, job["source"])
-            reviews.due(job["source"], who)
-            more = " I bring it to the pull request now."
-        elif not decisions.ready(d):
-            more = " The other questions here are still open."
-        self.say(e, "Noted:\n%s\n%s" % ("\n".join("• " + q["decision"] for q in settled), more.strip()))
+            return "on" if tags else None
+        if not e.get("reply"):
+            link = self.web.chat_getPermalink(channel=e["channel"], message_ts=e["ts"])["permalink"]
+            settled, opened = decisions.answer(d, e["channel"], e["thread_ts"], {"ts": e["ts"], "who": who, "text": plain(e.get("text"), self.id), "link": link})
+            if not settled and not opened:
+                return "on" if tags else None
+            said = ["Noted:"] + ["• " + q["decision"] for q in settled] if settled else []
+            said += ["Open again, until you agree:"] + ["• " + decisions.first(q["text"]) for q in opened] if opened else []
+            still = [q for q in decisions.read(d)["questions"] if not q.get("decision") and decisions.there(q, e["channel"], e["thread_ts"])]
+            if len(still) > len(opened):
+                said.append("The other questions here are still open.")
+            elif decisions.ready(d) and autostart.settings():
+                said.append("I pass it on now.")
+            e["reply"] = "\n".join(said)  # kept, so that a failed post is tried again
+            intake.write(os.path.join(self.new, "%s-%s.json" % (e["channel"], e["ts"])), json.dumps(e))
+        self.say(e, e["reply"])
 
     def each_try(self, full, name, e, do):
         """Do something with a message that was written down; three tries, and then the owner hears of it."""
         try:
-            do(e)
+            if do(e) == "on":
+                return "on"
             os.remove(full)
         except Exception as x:
             e["tries"] = e.get("tries", 0) + 1
@@ -554,7 +583,9 @@ class Bot:
             except Exception as x:
                 log.error("could not see its channels: %s", type(x).__name__)
             self.each("post a review", autostart.finish, sessions)
+            self.each("find a product question", self.find_asked, None)
             self.each("ask a product question", self.ask_decisions, None)
+            self.each("bring back what was decided", decisions.bring, None)
             self.each("report", self.look, sessions)
             if self.each("start a request", autostart.tick, sessions):
                 log.info("started one request")
@@ -792,16 +823,25 @@ def room(name):
 
 
 def cmd_decisions(args):
+    if args[:1] == ["ask"] and len(args) == 2:
+        if not decisions.where():
+            sys.exit("listen_slack.py: choose the channel first")
+        d = next((d for d, job, _ in decisions.to_ask(old=True) if board.code(job).lower() == args[1].lower()), None) or sys.exit("listen_slack.py: %s has no older question that waits" % args[1])
+        decisions.ask_now(d)
+        print("the questions of %s are asked now" % args[1])
+        return
     if args:
-        new = None
+        new, now = None, decisions.where() or {}
         if args != ["off"]:
             if len(args) < 2:
                 sys.exit("listen_slack.py: name the channel, then everyone to tag")
-            new = {"channel": room(args[0]), "name": args[0].lstrip("#").lower(), "tag": dict(member(w) for w in args[1:])}
+            new = {"channel": room(args[0]), "name": args[0].lstrip("#").lower(), "tag": dict(member(w) for w in args[1:]), "since": now.get("since") or time.time()}
         with autostart.change("settings") as data:
             data["slack"] = dict(data["slack"] if isinstance(data.get("slack"), dict) else {}, decisions=new)
     at = decisions.where()
     print("product questions of a review are asked in #%s, tagging %s" % (at["name"], ", ".join(at["tag"].values())) if at else "product questions of a review stay in the review")
+    for _, job, qs in decisions.to_ask(old=True) if at else []:
+        print("  older, not asked: %s %s, %d. To ask: decisions ask %s" % (board.code(job), board.name(job), len(qs), board.code(job)))
 
 
 def cmd_watch(args):
