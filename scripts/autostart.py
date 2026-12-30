@@ -242,7 +242,8 @@ def news(sessions, address):
                 say(ref, key, "thread", "This could not start by itself. It stays in the backlog until someone starts it.")
                 say(ref, key + ":owner", "owner", "A request could not start by itself: %s\n%s\nStart it with /foundry:next %s" % (line["text"] if line else ref, why, ref))
             elif entry and live and starts.waiting(live.get(entry.get("session")) or {}):
-                say(ref, "asks:" + entry["session"], "owner", "A request asks you something before it can start: %s\nclaude attach %s" % (line["text"] if line else ref, entry["session"]))
+                say(ref, "asks:" + entry["session"], "owner", "I could not begin a request by myself%s: %s\nWhy, in its last words: claude attach %s\nTo start it yourself: /foundry:next %s" % (
+                    ", so it is back in the backlog" if line and line["state"] == "open" else "", line["text"] if line else ref, entry["session"], ref))
             continue
         for j in family(job, jobs):
             what, status = "%s %s" % (board.code(j), board.name(j)), j.get("status")

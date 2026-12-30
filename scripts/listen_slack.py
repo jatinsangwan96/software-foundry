@@ -291,11 +291,12 @@ class Bot:
         asker, who = e.get("ask") or e["user"], self.person(e["user"])
         self.person(asker)
         to = {"user": e["ask"]} if e.get("ask") else {"channel": e["channel"], "thread_ts": None if e.get("channel_type") == "im" and not e.get("thread_ts") else root}
-        return {"runs": asker == owner(), "history": lambda: self.lately(e["channel"]), "own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
+        return {"runs": asker == owner(), "history": lambda: self.lately(e["channel"]), "pictures": self.pictures,
+                "link_of": lambda t: self.web.chat_getPermalink(channel=e["channel"], message_ts=t["ts"])["permalink"], "own": asker in self.own, "to": to, "key": key, "id": e["ts"] + ("-" + e["use"] if e.get("use") else ""), "sent": bool(e.get("ask")), "text": plain(e.get("text"), self.id), "thread": before, "channel": channel,
                 "who": who, "link": link, "files": self.pictures(e, key)}
 
     def lately(self, channel):
-        """The words written in a channel in the last days, with those in its threads."""
+        """The threads written in in a channel in the last days (intake.py says in what form)."""
         since, said = time.time() - intake.DAYS * 24 * 3600, []
 
         def pages(call, **args):
@@ -307,15 +308,18 @@ class Bot:
                 if not cursor:
                     return
 
+        def one(m):
+            return {"who": self.person(m["user"]) if m.get("user") else m.get("username") or "a bot", "text": "" if m.get("user") == self.id else words(m, self.id), "recent": float(m["ts"]) >= since}
+
         for m in pages(self.web.conversations_history, oldest="%.6f" % (since - OLD_THREADS)):  # an older thread may have new replies
-            if not m.get("reply_count"):
-                more = [m]
-            elif float(m.get("latest_reply") or m["ts"]) >= since:
-                more = list(pages(self.web.conversations_replies, ts=m["ts"]))
-            else:
+            if m.get("subtype") not in (None, "bot_message", "file_share", "thread_broadcast"):  # who came and went
                 continue
-            said += [x for x in more if x.get("user") != self.id and float(x["ts"]) >= since]
-        return [words(m, self.id) for m in said]
+            if float(m.get("latest_reply") or m["ts"]) < since:
+                continue
+            more = [x for x in pages(self.web.conversations_replies, ts=m["ts"]) if x["ts"] != m["ts"]] if m.get("reply_count") else []
+            ours = m.get("user") == self.id or "<@%s" % self.id in (m.get("text") or "")  # its own words, or asked of it already
+            said.append(dict(one(m), ts=m["ts"], files=m.get("files"), channel=channel, ours=ours, replies=[one(x) for x in more if x.get("user") != self.id]))
+        return said
 
     def say(self, e, text):
         text = safe(text)
@@ -388,6 +392,7 @@ class Bot:
         from slack_sdk.errors import SlackApiError
         try:
             to = self.web.conversations_open(users=address["user"])["channel"]["id"] if address.get("user") else address["channel"]
+            text = re.sub(r"\*\*(\S(?:[^*\n]*\S)?)\*\*", r"*\1*", text)  # bold, as Slack writes it
             self.web.chat_postMessage(channel=to, thread_ts=address.get("thread_ts"), text=safe(text), unfurl_links=False, unfurl_media=False)
         except SlackApiError as x:
             if x.response["error"] not in CLOSED:
