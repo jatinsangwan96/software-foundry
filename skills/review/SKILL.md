@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review other developers' pull requests with foundry's reviewers. Each PR becomes a review job, run in parallel - a spec from the change itself, the gate, the reviewers the diff calls for, an approver that checks every finding - and after your yes, one review is posted per PR.
+description: Review other developers' pull requests with foundry's reviewers. Each PR becomes a review job, run in parallel - a spec from the change itself, the gate, the reviewers the diff calls for, an approver that checks every finding - and one review is posted per PR, after your yes or without asking if you turned that on.
 argument-hint: "<pr> [<pr>…]"
 disable-model-invocation: true
 ---
@@ -38,4 +38,4 @@ The slug comes from the PR title (lower-case words and dashes only). The script 
 ## 3. Drive
 Drive every job by `review-jobs.md` from `intake`, side by side: at each stage, dispatch the agents of every job that is at that stage in one message, and wait for all of them. Ask the run-code question (review-jobs § intake, step 5) for all PRs together, before any job runs code.
 
-Stop at each **post-review**, one PR at a time. When every job is `posted`, print a table: id · PR · recommendation · posted review · what moves it on. `/foundry:status` picks up the authors' new commits as new rounds.
+Stop at each **post-review**, one PR at a time, or post without a stop when `reviews.py posting` says on (review-jobs § Posting). When every job is `posted`, print a table: id · PR · recommendation · posted review · what moves it on. `/foundry:status` picks up the authors' new commits as new rounds.

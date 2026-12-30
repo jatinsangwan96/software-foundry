@@ -4,7 +4,7 @@ These are not negotiable. Each line comes from a real failure.
 
 ## Merging
 - A merge needs all three: (1) an approving review from another developer **submitted after the last commit's timestamp**, (2) green required checks, (3) the user's explicit yes at the merge stop. This holds even when the platform would allow more, for example an unprotected branch.
-- Foundry never approves its own PR and never asks the PR author to approve their own PR. On someone else's PR, a review job posts an approval only when the user picks it at the post-review stop (review-jobs.md § Posting).
+- Foundry never approves its own PR and never asks the PR author to approve their own PR. On someone else's PR, a review job posts an approval only when the user picks it, or when the user turned posting on and the PR's own checks are green (review-jobs.md § Posting).
 - Check approval freshness:
   `gh pr view <n> --json reviews,commits --jq '{last: .commits[-1].committedDate, approvals: [.reviews[] | select(.state=="APPROVED") | .submittedAt]}'`
   At least one approval must have a timestamp later than `last`.

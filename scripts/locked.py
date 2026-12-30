@@ -336,6 +336,8 @@ def plan(words, text, ref):
             return [sys.executable, os.path.join(HERE, script)] + do(args[1:], text, ref)
         if script == "repos.py" and args[1:] == ["list"]:
             return [sys.executable, os.path.join(HERE, script), "list"]
+        if script == "reviews.py" and args[1:] == ["posting"]:
+            return [sys.executable, os.path.join(HERE, script), "posting"]
         d, _ = own_job(ref)
         if script == "parts.py" and len(args) == 3 and args[1] == "check" and d and os.path.realpath(args[2]) == d:
             return [sys.executable, os.path.join(HERE, script), "check", d]

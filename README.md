@@ -71,7 +71,7 @@ How a repo runs locally is said in that repo's own config (`local` in `reference
 
 The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
 
-**Starting by itself** is off until you turn it on with `/foundry:listen auto on`. Then a request from anyone in your own workspace starts as soon as there is room (one at a time and five a day, unless you say otherwise), and goes as far as the plan and mockup of a feature, the report of a bug, or a finished review that is not posted yet. The bot reports in the thread, and writes to you directly when a job waits for your answer. Every stop stays yours: nothing said in Slack approves a plan, a merge or a deploy. Such a session is locked: Claude Code's sandbox gives it no network, no key files and nothing to write but its own report, and it cannot push, build or run a project's code. You go on from its report in a session of your own. It does use your Claude usage. Requests from guests and other companies always wait for you.
+**Starting by itself** is off until you turn it on with `/foundry:listen auto on`. Then a request from anyone in your own workspace starts as soon as there is room (one at a time and five a day, unless you say otherwise), and goes as far as the plan and mockup of a feature, the report of a bug, or a finished review. The bot reports in the thread, and writes to you directly when a job waits for your answer. Every stop stays yours: nothing said in Slack approves a plan, a merge or a deploy. Reviews wait for your yes too, until `/foundry:listen posting on`: then they are posted under your GitHub account as comments, or as an approval when nothing is open and the checks are green. Ask again in the same thread after new commits, and the next round starts. Such a session is locked: Claude Code's sandbox gives it no network, no key files and nothing to write but its own report, and it cannot push, build or run a project's code. You go on from its report in a session of your own. It does use your Claude usage. Requests from guests and other companies always wait for you.
 
 ## Commands
 
@@ -118,6 +118,7 @@ scripts/local.py               runs a job's parts together on this machine; vite
 scripts/sessions.py            starts background Claude sessions; used by starts.py and parts.py
 scripts/starts.py              starts backlog requests, and remembers which session has which
 scripts/autostart.py           which requests start by themselves, the limits, and what to report
+scripts/reviews.py             posts a finished review, and begins its next round
 scripts/locked.py              the lock on a session that started by itself
 scripts/listen_slack.py        the Slack listener: hears, fetches and replies
 scripts/intake.py              turns a chat message into backlog lines, for any listener

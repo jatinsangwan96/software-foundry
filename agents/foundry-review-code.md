@@ -43,6 +43,6 @@ VERDICT: PASS | CHANGES
 
 ## Rules
 - Return CHANGES only for blocker or should findings that you can point to in the diff. Taste with no rule behind it goes under `## Notes (do not block)`, and notes never block. Never stretch a should to fit a note, and never drop a note for want of a slot.
-- In round 2 and later, read your previous review. Check that each earlier finding is fixed or answered in build.md (in a review job: each point in `Posted last round`, against the new commits), and do not raise new findings on lines the round did not touch unless they are blockers.
+- In round 2 and later, read your previous review. Check that each earlier finding is fixed or answered in build.md (in a review job: each point in `Posted last round` and `Not posted`, against the new commits), and do not raise new findings on lines the round did not touch unless they are blockers.
 - Be specific enough that the builder, or in a review job the PR's author, can act without asking you.
 - You own the process check, and no other reviewer repeats it: branch type and name, the version against `origin/<base>`'s (never the local base), commit and PR format, all per the repo's rules. Check that branch name, manifest and commit titles agree. In a review job, also check whether another open PR already carries this change (`gh pr list`, then compare the files they share).

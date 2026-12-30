@@ -177,6 +177,8 @@ def handler(port, read_only):
                 return self.reply(200, {"items": view(sessions), "auto": autostart.now(sessions), "token": token, "max": MAX_START})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
+            if path == "/api/watch":
+                return self.reply(200, autostart.watching(sessions))
             if path == "/api/plugin":
                 return self.reply(200, plugin())
             if path == "/api/repos":
