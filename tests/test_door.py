@@ -104,6 +104,23 @@ class Keys(Doors):
             with self.assertRaises(ValueError):
                 connections.connect(*bad)
 
+    def test_where_an_origin_leads(self):
+        bin_ = os.path.join(self.home, "bin")
+        os.makedirs(bin_)
+        with open(os.path.join(bin_, "ssh"), "w") as f:  # as ssh -G answers with names of one's own in its config
+            f.write('#!/bin/sh\ncase "$2" in work) echo "user git"; echo "hostname github.com";; port) echo "hostname ssh.github.com";; broken) exit 255;; *) echo "hostname $2";; esac\n')
+        os.chmod(os.path.join(bin_, "ssh"), 0o755)
+        self.repo("aliased")
+        with mock.patch.dict(os.environ, PATH=bin_ + os.pathsep + os.environ["PATH"]), mock.patch.dict(connections.resolved, clear=True):
+            for at, want in (("git@github.com:O/App.git", "o/app"), ("git@work:o/app.git", "o/app"), ("work:o/app", "o/app"), ("ssh://git@port:443/o/app.git", "o/app"), ("https://github.com/o/app", "o/app"), ("https://me@github.com/o/app.git/", "o/app"),
+                             ("git@gitlab.com:o/app.git", ""), ("git@other:o/app.git", ""), ("git@broken:o/app.git", ""), ("git@-oProxyCommand=x:o/app", ""), ("https://evil.com/github.com/o/app", ""), ("https://notgithub.com/o/app", ""),
+                             ("git@evil.com:github.com/o/app", ""), ("git@github.com.evil.com:o/app", ""), ("/somewhere/github.com/o/app", ""), ("git@work:o/deep/app", "")):
+                subprocess.run(["git", "-C", self.at["aliased"], "remote", "set-url", "origin", at], check=True)
+                self.assertEqual(connections.origin(self.at["aliased"]), want, at)
+            subprocess.run(["git", "-C", self.at["aliased"], "remote", "set-url", "origin", "git@work:o/aliased.git"], check=True)
+            connections.connect("bot", ["aliased"])
+            self.assertEqual(list(connections.scope("bot")), ["aliased"])
+
     def test_a_repo_that_became_another_is_closed(self):
         subprocess.run(["git", "-C", self.at["my-app"], "remote", "set-url", "origin", "https://github.com/o/hidden.git"], check=True)
         self.assertEqual(set(connections.scope("bot")), {"my-api"})

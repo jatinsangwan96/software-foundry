@@ -51,11 +51,38 @@ def change(path):
         os.replace(tmp, path)
 
 
+GITHUB = ("github.com", "ssh.github.com")
+SSH = re.compile(r"(?:ssh://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/|(?:[^@/:]+@)?([\w.-]+):(?!//))/?([\w.-]+/[\w.-]+?)(?:\.git)?/?")
+WEB = re.compile(r"(?:https?|git)://(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?/([\w.-]+/[\w.-]+?)(?:\.git)?/?", re.I)
+resolved = {}
+
+
+def leads_to(host):
+    """The machine a name in an ssh address stands for: people with several accounts give GitHub names of their own in ~/.ssh/config."""
+    host = host.lower()
+    if host in GITHUB or host.startswith("-"):
+        return host
+    if host not in resolved:
+        try:
+            p = subprocess.run(["ssh", "-G", host], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        m = re.search(r"^hostname (\S+)$", p.stdout, re.M)
+        if p.returncode or not m:
+            return ""
+        resolved[host] = m.group(1).lower()
+    return resolved[host]
+
+
 def origin(path):
     """owner/name on GitHub of a checkout, "" when its origin is elsewhere."""
     p = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
-    m = re.search(r"github\.com[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", p.stdout.strip())
-    return m.group(1).lower() if p.returncode == 0 and m else ""
+    at = p.stdout.strip() if p.returncode == 0 else ""
+    m = WEB.fullmatch(at)
+    if m:
+        return m.group(1).lower()
+    m = SSH.fullmatch(at)
+    return m.group(3).lower() if m and leads_to(m.group(1) or m.group(2)) in GITHUB else ""
 
 
 # ---- connections ----
