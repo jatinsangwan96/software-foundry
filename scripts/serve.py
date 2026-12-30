@@ -12,6 +12,10 @@ The port is 48484 unless given. The pages, with their css/ and js/, come from th
 folder: / is the index, then /board, /backlog and /metrics. From foundry's
 home folder only board.json, metrics.json and the files under jobs/ are served.
 
+A job is answered here too: /api/job says what it waits for, /api/answer takes the user's answer and /api/ask a question
+about it (answers.py). Both are taken like a start: from foundry's own page only. A job's mockup is shown at /mockup/<folder>
+without scripts and with nothing loaded from elsewhere; its other files are never run.
+
 Starting a job runs `claude --bg "/foundry:next <ref>"` in the repo's main checkout, or in foundry's
 home folder when the request names no repo. A request to do so carries refs and nothing else, and is taken only from foundry's own page: the Host and Origin
 must be this server's, and the token must be the one this run gave the page. Another website open
@@ -20,8 +24,10 @@ in the browser can therefore not start a job, nor read the board.
 A request that a session has taken is never put back from here, because that session may be making
 its job right now. Until then a second start is harmless: only one session can take a request.
 """
+import base64
 import fcntl
 import glob
+import hashlib
 import contextlib
 import http.server
 import json
@@ -44,15 +50,21 @@ sys.dont_write_bytecode = True  # leave no __pycache__ in the plugin
 import backlog  # noqa: E402
 import board  # noqa: E402
 import repos  # noqa: E402
+import answers  # noqa: E402
 import autostart  # noqa: E402
 import places  # noqa: E402
-from sessions import clean_env, running  # noqa: E402
+from sessions import clean_env, everyone, running  # noqa: E402
 from starts import Sessions, jobs, start, waiting  # noqa: E402
 
 PORT = 48484
 PAGES = os.path.join(os.path.dirname(HERE), "dashboard")
 MAX_START = 20                     # jobs one click may start
 FILL = 20                          # seconds between looks for a job that waits to be built
+PLAIN = "sandbox; default-src 'none'"
+MOCKUP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'"
+# Foundry's own pages run foundry's own scripts and nothing else, whatever a job's text may hold.
+OWN = ("default-src 'none'; script-src 'self'%s; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; "
+       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 KEEP = 24 * 3600                   # seconds a started request stays on the page
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
 
@@ -143,6 +155,12 @@ def attach(sessions):
 
 # ---- http ----
 
+def own_policy(page):
+    """The policy of one of foundry's pages; the short script at its top is named by its hash."""
+    inline = re.findall(rb"<script>(.*?)</script>", page, re.S)
+    return OWN % "".join(" 'sha256-%s'" % base64.b64encode(hashlib.sha256(s).digest()).decode() for s in inline)
+
+
 def handler(port, read_only):
     token, sessions = secrets.token_urlsafe(24), Sessions()
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
@@ -154,7 +172,7 @@ def handler(port, read_only):
         def log_message(self, *a):
             pass
 
-        def reply(self, code, body, kind="application/json", sandbox=False):
+        def reply(self, code, body, kind="application/json", policy=None):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header("Content-Type", kind + ("; charset=utf-8" if kind.startswith(("text/", "application/json")) else ""))
@@ -163,8 +181,8 @@ def handler(port, read_only):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-            if sandbox:
-                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+            if policy:
+                self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -181,6 +199,12 @@ def handler(port, read_only):
                 return self.reply(200, {"items": view(sessions), "auto": autostart.now(sessions), "token": token, "max": MAX_START})
             if path == "/api/sessions":
                 return self.reply(200, attach(sessions))
+            if path == "/api/job":
+                jid = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("id", [""])[0]
+                job = answers.view(jid, everyone())
+                return self.reply(200, dict(job, token=token, read_only=read_only)) if job else self.reply(404, {"error": "There is no such job."})
+            if path.startswith("/mockup/"):
+                return self.mockup(path[len("/mockup/"):])
             if path == "/api/watch":
                 return self.reply(200, autostart.watching(sessions))
             if path == "/api/plugin":
@@ -191,10 +215,18 @@ def handler(port, read_only):
 
         do_HEAD = do_GET
 
+        def mockup(self, name):
+            d = next((d for d, _ in board.every_job(backlog.home()) if os.path.basename(d) == name), None)
+            full = os.path.realpath(os.path.join(d, "mockup.html")) if d else ""
+            if not d or not full.startswith(os.path.realpath(d) + os.sep) or not os.path.isfile(full):
+                return self.reply(404, {"error": "not found"})
+            with open(full, "rb") as f:
+                self.reply(200, f.read(), "text/html", policy=MOCKUP)
+
         def file(self, path):
             name, job_file = path.lstrip("/") or "index", False
             page = name[:-5] if name.endswith(".html") else name  # .html: addresses from before 0.10.0
-            if page in ("index", "board", "backlog", "metrics"):
+            if page in ("index", "board", "backlog", "metrics", "view"):
                 full = os.path.join(PAGES, page + ".html")
             elif re.fullmatch(r"(css/[a-z]+\.css|js/[a-z]+\.js)", name):
                 full = os.path.join(PAGES, name)
@@ -214,7 +246,7 @@ def handler(port, read_only):
             kind = "text/javascript" if name.endswith(".js") and not job_file else mimetypes.guess_type(full)[0] or "text/plain"
             if job_file and kind not in ("application/json", "image/png", "image/jpeg", "image/gif", "image/webp"):
                 kind = "text/plain"  # a job's HTML or SVG is shown as source, never run where it could press start
-            self.reply(200, data, kind, sandbox=job_file)
+            self.reply(200, data, kind, policy=PLAIN if job_file else own_policy(data) if kind == "text/html" else None)
 
         def do_POST(self):
             self.close_connection = True
@@ -222,6 +254,8 @@ def handler(port, read_only):
             if (self.headers.get("Host") not in hosts or origin not in {"http://" + h for h in hosts}
                     or not secrets.compare_digest(self.headers.get("X-Foundry-Token", "").encode(), token.encode())):
                 return self.reply(403, {"error": "Reload the page and try again."})
+            if self.path in ("/api/answer", "/api/ask"):
+                return self.answer(answers.save if self.path == "/api/answer" else answers.ask)
             if self.path != "/api/start":
                 return self.reply(404, {"error": "not found"})
             if read_only:
@@ -238,6 +272,21 @@ def handler(port, read_only):
             if len(refs) > MAX_START:
                 return self.reply(400, {"error": "Start at most %d at once." % MAX_START})
             self.reply(200, {"errors": {r: e for r, e in start(refs, sessions).items() if e}})
+
+        def answer(self, do):
+            if read_only:
+                return self.reply(403, {"error": "This is a preview, so it takes no answers."})
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                given = json.loads(self.rfile.read(size)) if 0 < size <= 262144 else None
+            except (ValueError, RecursionError):
+                given = None
+            if not isinstance(given, dict):
+                return self.reply(400, {"error": "The answer could not be read."})
+            try:
+                self.reply(200, do(given))
+            except answers.Refused as x:
+                self.reply(x.code, dict(x.more, error=str(x)))
 
     return Handler
 

@@ -15,7 +15,7 @@ You are foundry's designer. You run only when `spec.md` says `UI changes: yes`. 
 - The skills named in your prompt, in order and one per layer, never two competing for the same decision. If a skill needs a brief or direction, use what DESIGN.md pins. Never re-open a direction the repo has already pinned.
 - `~/.claude/foundry/lessons/foundry-designer.md` if it exists.
 
-## Outputs (only these two files, in the job folder)
+## Outputs (only these three files, in the job folder)
 1. `design.md`:
 ```
 # Design: <title>
@@ -31,7 +31,9 @@ Direction source: DESIGN.md | <rule file> | none (generic)
 ## Open choices for the user
 - <choice>: A vs B, with a recommendation
 ```
-2. `mockup.html`: one self-contained page (inline CSS, no network) showing each state side by side, labelled, using the repo's real token values and component look. It is for approval, not production code.
+2. `mockup.html`: one self-contained page (inline CSS, no network) showing each state side by side, labelled, using the repo's real token values and component look. It is shown without scripts and without anything from the network, so draw every state in HTML and CSS: images as `data:` addresses, nothing that needs a click to appear. It is for approval, not production code.
+
+3. `brief-design.json`, written last: each of the open choices as a question, and one or two sentences on what the mockup shows as `summary`. Follow `${CLAUDE_PLUGIN_ROOT}/references/board-schema.md` § Briefs. Leave out what the plan's brief asks already.
 
 ## Rules
 - Match the product as it is. A mockup that looks unlike the app is a failed mockup.

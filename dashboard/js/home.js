@@ -1,5 +1,5 @@
 import {$, esc, getJSON} from "/js/common.js";
-import {code, nameOf, place as where, doing, wholeJobs} from "/js/jobs.js";
+import {code, nameOf, place as where, doing, wholeJobs, answerable} from "/js/jobs.js";
 
 /* The commands and agents come from the plugin's own files (/api/plugin). Only what those files do not
    say is written here: how commands are grouped, and what each option means. A command missing from
@@ -14,7 +14,7 @@ const OPTIONS = {
 };
 const OPEN = {board: "/board", metrics: "/metrics"};
 const WAY = [["Request", "You ask in chat, or start one from the backlog."], ["Plan", "Research if needed, then a written plan. A mockup too when screens change."], ["You approve the plan", "Approve it, change it or drop it.", 1], ["Build", "In its own copy of the repo, on its own branch."], ["Check", "Runs the repo's checks and each promised result."], ["Review", "Security, code, design and more, side by side. Up to two rounds of fixes."], ["Pull request", "Opened, with a review request if the repo wants one."], ["A teammate reviews", "Foundry never approves its own work."], ["You approve the merge", "Only after that review and green checks.", 1], ["You approve the deploy", "Only where a deploy is set up.", 1]];
-const NEVER = ["Build before you approve the plan.", "Post a review on someone's pull request, unless you turned that on.", "Merge, release or deploy.", "Change your own checkout. Every job works in its own copy.", "Keep a lesson from a job as a rule."];
+const NEVER = ["Build before you approve the plan.", "Post a review on someone's pull request without your yes, unless you turned that on.", "Merge, release or deploy.", "Change your own checkout. Every job works in its own copy.", "Keep a lesson from a job as a rule."];
 const WHERE = [["~/.claude/foundry/backlog.md", "Every request, open and done."], ["~/.claude/foundry/jobs/", "One folder per job: its plan, checks, reviews and decisions."], ["~/.claude/foundry/repos/<repo>/plans/", "The plans you approved."], ["<repo>/.claude/foundry/config.json", "That repo's settings, kept out of git."]];
 
 const ORDER = ["researcher", "spec-writer", "designer", "builder", "verifier", "review-security", "review-code", "review-ux", "review-ui", "review-compat", "review-data", "approver", "retro"];
@@ -39,7 +39,7 @@ function live([board, backlog, sessions, repos]) {
   const open = (backlog?.items || []).filter(d => d.status !== "job" && d.status !== "closed");
   const auto = backlog?.auto;
   $("#calls").hidden = !you.length;
-  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
+  $("#callrows").innerHTML = you.map(({j, p}) => `<div class="call"><b>${esc(code(j))}</b><div><p>${esc(nameOf(j))}</p><small>${esc(where(p))}: ${esc(p.wait || doing(p))}</small></div>${answerable(p) ? `<a class="copy" href="/board#${esc(p.id)}">Answer it</a>` : copy(sessions?.[p.id] ? "claude attach " + sessions[p.id] : "/foundry:status " + code(p))}</div>`).join("");
   $("#doors").innerHTML = [["/board", "Job yard", "Board", plural(jobs.length, "open job"), "Every job and the stage it has reached."], ["/backlog", "Loading dock", "Backlog", plural(open.length, "open request"), "Everything waiting to be started, one by one or several together." + (auto ? ` Requests from the chat start by themselves: ${auto.today} of ${auto.a_day} in the last 24 hours${auto.working ? `, ${auto.working} at work now` : ""}${auto.queued ? `, ${auto.queued} waiting for room` : ""}.` : "")], ["/metrics", "Fuel log", "Metrics", "cost and tokens", "What each job, agent and version used."]]
     .map(([u, name, n, k, t]) => `<a href="${u}"><b>${name}</b><span><strong>${n}: ${k}</strong>${t}</span></a>`).join("");
   const count = (a, r) => a.filter(x => x.repo === r).length;

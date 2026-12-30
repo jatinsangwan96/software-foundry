@@ -91,10 +91,10 @@ def family(job, jobs):
 
 def held(job, root, entry):
     """The recorded session of a job: a part has its own, the job itself the one its request was started with."""
-    s = job.get("session")
+    s, first = job.get("session"), entry if job is root else None
     if isinstance(s, dict) and isinstance(s.get("at"), (int, float)):
-        return s
-    return entry if job is root else None
+        return first if first and (first.get("at") or 0) > s["at"] else s  # a later round has a session of its own
+    return first
 
 
 def failed(entry, live):
@@ -283,6 +283,18 @@ def answered(ref, posted):
 
 # ---- what to tell ----
 
+def stop(j):
+    """The key of a stop. One that is reached again, such as a plan that was rewritten, is another."""
+    n = board.times(j)
+    return "you:%s:%s:%s" % (j["id"], j.get("status"), j.get("round")) + (":again%d" % n if n > 1 else "")
+
+
+def on_page(j):
+    """Where the user can answer it with a click, when the page can take the answer."""
+    import answers
+    return "Answer it on this Mac: http://127.0.0.1:48484/board#%s\nor with " % j["id"] if answers.stop_of(folder(j), j) else ""
+
+
 def news(sessions, address):
     """[(ref, key, who, text)] not told yet: who is "thread", where it was asked, or "owner".
     address is {ref: anything} for the requests that came through this chat."""
@@ -355,11 +367,11 @@ def news(sessions, address):
                 say(ref, "noround:%d" % entry["at"], "thread", "Round %d ended before it began. Ask me again later." % entry["round"])
                 say(ref, "noround:%d:owner" % entry["at"], "owner", "Round %d of %s ended before it began\n%s" % (entry["round"], what, how))
             if j.get("waiting_on") == "you":
-                say(ref, "you:%s:%s:%s" % (j["id"], status, j.get("round")), "owner", "%s waits for you: %s\n%s%s" % (what, j.get("wait") or status, report(j), how))
+                say(ref, stop(j), "owner", "%s waits for you: %s\n%s%s" % (what, j.get("wait") or status, report(j), on_page(j) + how))
             elif there_to_ask and starts.waiting(live[sid]):
                 say(ref, "asks:%s:%s:%s" % (sid, status, j.get("round")), "owner", "%s asks you something\n%s" % (what, how))
             elif sid and live is not None and not running(s, live) and not j.get("waiting_on") and quiet(j) \
-                    and not (j is job and any(k.startswith("you:%s:" % j["id"]) and k.endswith(":%s" % j.get("round")) for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
+                    and not (s is entry and any(k.startswith("you:%s:" % j["id"]) and ":%s" % j.get("round") in k for k in told.get(ref, []))) and status not in MERGED + ("parts", "queued", "built"):
                 say(ref, "ended:" + sid, "owner", "%s stopped before it was finished\n%s" % (what, how))
     for ref, text in repos.read(home("notes.json")).items():
         say(ref, "note:" + hashlib.sha256(text.encode()).hexdigest()[:12], "owner", text)

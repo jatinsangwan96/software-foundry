@@ -23,7 +23,8 @@ installed at user scope as `foundry@jatinsangwan`.
 | `dashboard/` | The pages (index, board, backlog, metrics), served by `scripts/serve.py`. Plain HTML, CSS and JavaScript modules with no build step: `css/base.css` and `js/common.js` are shared, and each page adds one file of each. |
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
-| `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. |
+| `scripts/serve.py` | Serves the pages on localhost and starts jobs from the backlog page. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. Answers are taken behind the same checks. A job's mockup is shown without scripts, its other files never as HTML. |
+| `scripts/answers.py` | The user's answer to a waiting job, from its pop-up: what can be answered, whether it is still what the user saw, and the session that carries it out by `references/answers.md`. Only the button gives leave; text from the job is passed on marked as the job's. |
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
 | `scripts/places.py` | Who may build now: the building places, the sizes, the queue. The only way into `build`, for jobs and parts alike; it starts what waited. A locked session must never be able to put its job in that queue. |
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
@@ -45,7 +46,7 @@ installed at user scope as `foundry@jatinsangwan`.
 - **The index reads the plugin.** Commands and agents come from the skill and agent files through
   `/api/plugin`. When a command gains an option, add its meaning to `OPTIONS` in `js/home.js`.
 - **More than four values is a select.** Use `choice()` from `js/common.js` for every filter or
-  picker: it draws buttons for up to four values and foundry's own select beyond that. Repos are
+  picker (the choices of a job's question are radio buttons, each with room for a sentence): it draws buttons for up to four values and foundry's own select beyond that. Repos are
   always a select. Never a native `<select>`.
 - **Each page has a yard name beside its plain one:** Gate office (index), Job yard (board), Loading
   dock (backlog), Fuel log (metrics). The header and the index show both; the links and addresses use
@@ -69,6 +70,15 @@ installed at user scope as `foundry@jatinsangwan`.
   sideways in its own container, with a visible affordance and keyboard and shift+wheel support;
   the header never scrolls sideways.
 
+## The opened job (`dashboard/js/ask.js`)
+
+- **It answers.** What a job asks is answered in its pop-up, never by a command, unless `answers.py`
+  has no button for that stop. A new stop gets its button there, its paragraph in
+  `references/answers.md` and its place in `answerable()`.
+- **Plain words.** The pop-up shows the brief (`references/board-schema.md` § Briefs), not the plan.
+- **Nothing typed is lost.** The board redraws every 2 seconds: what the user writes lives in the
+  page's state, and focus is put back.
+
 ## The backlog (`dashboard/backlog.html`)
 
 - **One flat list, no sections.** Every open request is a row. Its source (by hand, Slack, GitHub
@@ -82,7 +92,7 @@ repo's `.claude/foundry/config.json`, kept out of git.
 
 ## Checking a change
 
-Every change must pass the gate in [version-control § Gate](./rules/version-control.md). Branching, committing, merging and tagging follow
+Run `python3 -m unittest discover tests`: it uses a home of its own and a stand-in for Claude. Every change must pass the gate in [version-control § Gate](./rules/version-control.md). Branching, committing, merging and tagging follow
 [.claude/rules/version-control.md](./rules/version-control.md).
 
 ## After a merge

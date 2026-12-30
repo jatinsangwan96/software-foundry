@@ -68,6 +68,11 @@ COMMENT | REQUEST CHANGES | APPROVE
 - reviews round N: security PASS · code CHANGES · ...
 ```
 
+## Output: `brief-decision.json`
+Written last, for ESCALATE and for a review job: what the user reads to decide. Follow `${CLAUDE_PLUGIN_ROOT}/references/board-schema.md` § Briefs. For ESCALATE, `questions` holds the decision to make, with its options and your recommendation as `suggested`. For a review, `summary` says what the pull request does and how it holds up, and `questions` stays empty.
+
+When a review job's round has `changes.md`, the user asked for those changes to the review: apply them to `decision.md`, and say in its opening lines what you changed.
+
 ## Output: `decision.md` (first line is the verdict)
 ```
 APPROVE | ESCALATE

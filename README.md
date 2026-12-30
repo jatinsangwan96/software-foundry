@@ -67,6 +67,8 @@ How a repo runs locally is said in that repo's own config (`local` in `reference
 
 ## How much is built at once
 
+**Answering a job.** Click it on the board. The pop-up says in plain words what will be done and what it asks you: choose an answer, write your own, or ask about it first. Then press the button, and it goes on in the background; nothing has to be typed in a terminal. An answer the plan was not written for brings the plan back to you once more before anything is built. Reviews are posted, and pull requests merged and deployed, from the same pop-up. It also shows how the job got here, and opens the plan and the mockup on a page of their own, easy to read or as they were written. A part of a job, and a job of several parts after its plan, are still answered with `/foundry:status`.
+
 Plans, mockups and reviews start as they come. Building is what loads a machine, so there are four building places. The plan gives each job a size from 1 to 10, which you see and can change when you approve it: 1 to 5 takes one place, 6 to 10 takes two. A job with no place waits, urgent ones first, its card says for which jobs, and it starts by itself in a background session once there is room (while the board's page server or the Slack listener runs, or when another job finishes). A place is free again when the job is ready for its pull request, waits for your answer, or its session closes. Nothing new starts while the machine is overloaded, and background builds give way to your own work. You can always say to start one anyway.
 
 To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude/foundry/settings.json`. This replaces `max_parts`, which is no longer read.
@@ -114,11 +116,13 @@ skills/<command>/SKILL.md      one skill per command
 agents/foundry-*.md            13 stage agents
 references/                    loop, drive, decision points, config schema, git safety, board schema,
                                preview, review jobs, parts, intake/backlog, notify/slack
-dashboard/*.html               the pages: index, board, backlog, metrics
+dashboard/*.html               the pages: index, board, backlog, metrics, and view for one file of a job
 dashboard/css/, dashboard/js/  base.css and common.js are shared; each page adds one file of each
 scripts/board.py               the one writer of job.json and board.json
 scripts/backlog.py             the one writer of backlog.md: add, list, take, link, release, close, abandon
-scripts/serve.py               serves the pages on this machine and starts jobs from the backlog page
+scripts/serve.py               serves the pages on this machine, starts jobs from the backlog page and takes answers from the board
+scripts/answers.py             what a job waits for, what you answered on its page, and the session that does it
+tests/                         python3 -m unittest discover tests
 scripts/parts.py               creates and starts the parts of a job, and says what each may do next
 scripts/local.py               runs a job's parts together on this machine; vite-linked.mjs is its Vite config
 scripts/sessions.py            starts background Claude sessions; used by starts.py and parts.py

@@ -2,7 +2,7 @@
 
 This is how every orchestrator skill moves a job forward. A job of type `review` (someone else's PR) follows `review-jobs.md` instead of § By status, and a job whose work is in several repos, and each of its parts, follows `parts.md` where that differs. It is idempotent: read `job.json`, act on its `status`, write the new status, and repeat until the job waits on someone. `H` means `~/.claude/foundry` and `J` means `H/jobs/<id>-<slug>`. Follow `loop.md` for stage rules, `git-safety.md` for every git or gh command, `preview.md` for the running app, and `board-schema.md` for every write.
 
-A session told that it is locked also follows `locked.md`, which wins where the two differ.
+A session told that it is locked also follows `locked.md`, and one told that nobody is watching it `answers.md`; each wins where it differs from this page. The user can answer a stop here or on the job's page (`answers.md`): after an answer given here, read `job.json` again before acting on it, and leave the job when its status has moved.
 
 ## Preflight (once per run)
 A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and run them for each repo once its part is driven.
@@ -24,7 +24,7 @@ A job with `repo: null` has no config yet, or has parts: skip 1 to 3 for it, and
 - Show the user: the summary, the version, the branch, the complexity and the builder model it gives (loop.md § Agent prompts, Builder model), the size with its reason (loop.md § Building places), the criteria, the decision points that used defaults, and the mockup's path (offer `open <J>/mockup.html`). For a bug with `## Product questions`, also those, with what `J/product.json` says was decided. When a decision differs from what the plan assumes, have the spec-writer change the plan by it first; when one is still open, say so and let the user settle it (`reviews.py decided J <number> "<what, and by whom>"`).
 - Run any interactive skill mapped to `spec` or `design` here, in the user's session.
 - AskUserQuestion with the choices **Approve** / **Change something** / **Drop the mockup** (only when one exists) / **Abandon**.
-- **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Ask again.
+- **Change something**: apply the user's change by re-dispatching the spec-writer or designer with the change appended to `request.md` under `## Changes at plan stop`. Log a `plan-change` intervention. Set the status to **spec** or **design** with `waiting_on: null` while it is rewritten, then back to **plan**, and ask again.
 - **Approve, kind `design` or `question`**: nothing is built, so the job ends here. Copy `spec.md` (and `design.md`, if any) to the plans folder as below, set the status to **done**, and offer in one line to start what follows from it: a job from the approved design, or a backlog line for each finding.
 - **Approve, any other kind**: copy `spec.md` (and `design.md`, if any) into `H/repos/<repo>/plans/<YYYY-MM-DD>-<id>-<slug>.md`. Set `branch`, `version`, `base` and `size` (the number alone, or the one the user gave instead) from the spec. Then go to **build**, round 1.
 
