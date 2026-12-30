@@ -48,6 +48,15 @@ class Now(Case):
         self.assertIn("references/answers.md", options[1])
         self.assertIsNone(autostart.tick(self.sessions))
 
+    def test_a_line_written_by_hand(self):
+        with open(os.path.join(self.home, "backlog.md"), "w") as f:
+            f.write("- [ ] (my-app) [now] fix the login\n")
+        ref = autostart.tick(self.sessions)
+        with backlog.Backlog() as b:
+            i = b.find(ref)
+            self.assertEqual((i["text"], i["now"], i["state"]), ("fix the login", False, "open"))
+        self.assertEqual(self.launched[0][0], "/foundry:next " + ref)
+
     def test_later_never_starts(self):
         self.add("abc1", "")
         self.assertIsNone(autostart.tick(self.sessions))
@@ -107,6 +116,15 @@ class Now(Case):
         self.add("abc2", "")
         self.assertEqual([(r["auto"], r.get("held")) for r in serve.view(self.sessions)], [(True, "Paused"), (False, None)])
 
+    def test_the_owner_hears_of_the_limit_whoever_used_it_up(self):
+        self.set(on=True, a_day=1)
+        self.add("abc1", "now")
+        autostart.tick(self.sessions)
+        self.add("abc2", "auto")
+        said = autostart.news(self.sessions, {"abc2": {}})
+        self.assertEqual([(r, w) for r, _, w, _ in said], [("limit", "owner")])
+        self.assertEqual(autostart.now(self.sessions)["today"], 1)
+
     def test_nobody_is_told_in_a_chat_about_the_users_own(self):
         self.add("abc1", "now")
         self.set(on=True, a_day=1)
@@ -120,6 +138,8 @@ class Notes(Case):
         autostart.note("n1", "Look at this")
         self.assertEqual([n["text"] for n in autostart.notes()], ["Look at this"])
         self.assertEqual([t for _, _, who, t in autostart.news(starts.Sessions(), {})], ["Look at this"])
+        with open(os.path.join(self.home, "notes.json")) as f:
+            self.assertEqual(json.load(f), {"n1": "Look at this"})  # as versions before this one read it
         self.assertTrue(autostart.note_read("n1"))
         self.assertFalse(autostart.note_read("n2"))
         self.assertEqual((autostart.notes(), autostart.news(starts.Sessions(), {})), ([], []))
@@ -140,6 +160,34 @@ class Rounds(Case):
             self.assertTrue(serve.round_(sessions))
         self.assertEqual(done, ["bring", "tick", "fill"])
         self.assertEqual([c.args[0] for c in fault.call_args_list], ["could not post a review: RuntimeError", "could not read the product questions of a bug: SystemExit"])
+
+    def test_a_round_that_fails_whole_is_not_the_last(self):
+        seen = []
+        class Stop(BaseException): pass
+        class Soon:
+            def wait(self, _):
+                if len(seen) == 2: raise Stop
+            def clear(self): pass
+        def bad(_):
+            seen.append(1)
+            raise OSError("too many open files")
+        class Full:
+            def write(self, _): raise OSError("disk full")
+        with mock.patch.object(serve, "round_", bad), mock.patch.object(serve.sys, "stderr", Full()), self.assertRaises(Stop):
+            serve.rounds(Soon())
+        self.assertEqual(len(seen), 2)
+
+    def test_a_newer_version_is_said_once(self):
+        cache = os.path.join(self.home, "cache")
+        for v in ("0.9.0", "1.2.0", "1.10.0", "notes"):
+            os.makedirs(os.path.join(cache, v, "scripts"))
+            open(os.path.join(cache, v, "scripts", "serve.py"), "w").close()
+        with mock.patch.object(serve, "HERE", os.path.join(cache, "1.2.0", "scripts")), mock.patch.object(serve, "VERSION", "1.2.0"):
+            serve.newer()
+            self.assertEqual([n["ref"] for n in autostart.notes()], ["version-1.10.0"])
+            autostart.note_read("version-1.10.0")
+            serve.newer()
+        self.assertEqual(autostart.notes(), [])
 
     def test_never_two_at_once(self):
         import fcntl

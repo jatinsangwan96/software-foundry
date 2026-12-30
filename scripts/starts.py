@@ -127,6 +127,7 @@ def start(refs, sessions, auto=False, now=False):
             with backlog.Backlog() as b:
                 line = b.find(ref)
                 if line and (line["auto"] or line["now"]):  # one try, whoever makes it
+                    backlog.mark(b, line, " ", ref=True)  # a ref worked out from the words would change with the marker
                     backlog.spend(b, line)
                     b.save()
         except (OSError, RuntimeError) as e:

@@ -106,7 +106,8 @@ the merge is tagged (version-control § Flow, step 11):
    It should report the new version.
 2. Check the cached copy is the new one: `ls ~/.claude/plugins/cache/jatinsangwan/foundry/`
    lists the new version's folder.
-3. Restart every Claude Code session that uses foundry. A running session keeps the version it
+3. Change the running parts over: `python3 <that folder>/scripts/serve.py start`, and
+   `listen_slack.py start` when the Slack bot is used. Restart every Claude Code session that uses foundry. A running session keeps the version it
    started with.
 4. If the change touched an agent, skill or reference, run it once on a real or sample job and
    watch the changed step.

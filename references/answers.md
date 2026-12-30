@@ -10,6 +10,8 @@ The user answers a waiting job in its pop-up on the board. `scripts/answers.py` 
 - **Lessons before the pull request** (drive.md § pr, 1): dispatch the retro, apply no lesson, and go on. Append each one it proposes, with its route and the job's code, to `~/.claude/foundry/repos/<repo>/pending-lessons.md`; `/foundry:status` offers them to the user.
 - **Before the pull request opens** nothing is asked anyway: the plan's approval covers building, checking, pushing the job's own branch and opening its pull request. It never covers a merge, a deploy or closing anything.
 
+- **Steps 5 and 6 of `/foundry:status`** (notes and lessons) are for the user: skip them, and never mark a note as read.
+
 ## A new request (`/foundry:next <ref>`)
 
 There is no answer to take. Take the kind that fits best and say in `spec.md` which you took and why when two fit; what only the user can settle goes under `Unknowns:` and into the brief. Drive the job to its first stop, write the stop, and end. When no job can be made, `backlog.py release <ref>` or `close <ref> "<why>"` as `/foundry:next` says, and end with the reason: the backlog page shows that it did not start.

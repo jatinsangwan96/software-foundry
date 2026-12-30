@@ -7,7 +7,10 @@ import subprocess
 import sys
 import time
 
-PASS_ON = ("PATH", "HOME", "LANG", "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
+# Nothing secret: the file it goes into is plain text. A key or token that only a terminal has does not come along.
+PASS_ON = ("PATH", "HOME", "LANG", "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
+           "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_PROFILE", "AWS_REGION", "CLOUD_ML_REGION", "ANTHROPIC_VERTEX_PROJECT_ID",
+           "GH_HOST", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")
 
 
 def here():

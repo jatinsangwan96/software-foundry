@@ -16,6 +16,7 @@
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
   inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
   notes.json                     what the owner is to be told alone, on the home page until read and in the chat; written by scripts/autostart.py
+  notes-seen.json                when each note was written and whether it was read on the page
   round.lock, serve.log          held during a round of the page server; what went wrong in one, without anyone's words
   rounds.json                    reviews whose next round is to start, written by scripts/reviews.py
   held/<ref>.md                  words from outside the workspace, kept from a request that starts by itself; for the user to read

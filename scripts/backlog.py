@@ -185,12 +185,17 @@ def options(args, flags, valued):
     return pos, opt
 
 
-def add(repo, text, kind="feature", start="", ref=None):
-    """Append a request: (its ref, its line, the state of the one that had this ref already or None). start is "now", "auto" or ""."""
+def words(text):
+    """A request's words on one line. They must not set its type, or start it."""
     text = " ".join(text.split())
-    # The words of a request must not set its type, or start it.
     while MARK.match(text):
         text = MARK.sub("", text, count=1)
+    return text.strip()
+
+
+def add(repo, text, kind="feature", start="", ref=None):
+    """Append a request: (its ref, its line, the state of the one that had this ref already or None). start is "now", "auto" or ""."""
+    text = words(text)
     if not text:
         die("the request is empty")
     ref = ref or "b" + secrets.token_hex(4)

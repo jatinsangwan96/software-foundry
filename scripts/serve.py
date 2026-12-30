@@ -309,7 +309,13 @@ def handler(port, read_only, hurry=lambda: None):
                 ref, _, old = backlog.add(repo or backlog.ANY, words.replace("\0", " "), kind, "now" if given["now"] else "", ref)
             except SystemExit:
                 raise answers.Refused(400, "Say what you want in words.")
-            if given["now"] and not old:
+            if old:  # sent twice, or changed after a reply that got lost
+                with backlog.Backlog() as b:
+                    i = b.find(ref)
+                    same = i and (i["text"], i["repo"], i["type"]) == (backlog.words(words.replace("\0", " ")), repo or None, kind)
+                if not same or given["now"] and i["state"] == "open" and not i["now"] and ref not in sessions.get():
+                    raise answers.Refused(409, "It was added already%s. Press again to add this as another request." % (", as: “%s”" % i["text"][:120] if i and not same else ", to keep for later"), added=True)
+            elif given["now"]:
                 hurry()
             return {"ref": ref, "now": given["now"]}
 
@@ -354,6 +360,7 @@ def run(port, read_only=False):
     if not read_only:
         with open(pid_file(port), "w") as f:  # launchd starts it too, and stop must find it
             f.write(str(os.getpid()))
+        autostart.note_read("version-" + VERSION)
         threading.Thread(target=rounds, args=(soon,), daemon=True).start()
     server.serve_forever()
 
@@ -363,7 +370,10 @@ def rounds(soon):
     while True:
         soon.wait(LOOK)
         soon.clear()
-        round_(sessions)
+        try:
+            round_(sessions)
+        except (Exception, SystemExit) as x:  # the pages would look well while nothing starts any more
+            fault("a round failed: %s" % type(x).__name__)
 
 
 def round_(sessions):
@@ -375,12 +385,27 @@ def round_(sessions):
         except OSError:  # another server is at it
             return False
         for what, do in (("post a review", lambda: autostart.finish(sessions)), ("read the product questions of a bug", decisions.collect), ("bring back what was decided", decisions.bring),
-                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill)):
+                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill), ("look for a newer version", newer)):
             try:
                 do()
             except (Exception, SystemExit) as x:
                 fault("could not %s: %s" % (what, type(x).__name__))
         return True
+
+
+def number(name):
+    return tuple(int(x) for x in name.split(".")) if re.fullmatch(r"\d+\.\d+\.\d+", name) else ()
+
+
+def newer():
+    """Say it once when a newer foundry is installed beside this one: its own folder is removed some days after an update."""
+    root = os.path.dirname(HERE)
+    if os.path.basename(root) != VERSION:  # a clone, not an installed version
+        return
+    others = [n for n in os.listdir(os.path.dirname(root)) if number(n) > number(VERSION) and os.path.isfile(os.path.join(os.path.dirname(root), n, "scripts", "serve.py"))]
+    latest = max(others, key=number, default=None)
+    if latest and "version-" + latest not in repos.read(os.path.join(backlog.home(), "notes-seen.json")):
+        autostart.note("version-" + latest, "Foundry %s is installed, and its pages still run %s. Run /foundry:board in Claude Code to change over; if you use the Slack bot, /foundry:listen start too." % (latest, VERSION))
 
 
 last_fault = {}
@@ -390,8 +415,11 @@ def fault(text):
     """One line in serve.log, without anyone's words, and the same one at most once an hour."""
     if time.time() - last_fault.get(text, 0) > 3600:
         last_fault[text] = time.time()
-        sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
-        sys.stderr.flush()
+        try:
+            sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
+            sys.stderr.flush()
+        except (OSError, ValueError):  # a full disk must not end the rounds
+            pass
 
 
 # ---- start and stop ----
@@ -457,6 +485,19 @@ def one_at_a_time(command):
     return locked
 
 
+def advise(env):
+    """What may work differently for a server that launchd starts, on the error output."""
+    secret = [n for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if env.get(n)]
+    if secret:
+        sys.stderr.write("serve.py: %s is set in this terminal only and is not passed on. Sign in with `claude auth login` and `gh auth login`, or what starts by itself may not work.\n" % " and ".join(secret))
+    try:
+        with open(launchd.file("foundry.listen-slack"), encoding="utf-8", errors="replace") as f:
+            if HERE + os.sep not in f.read():
+                sys.stderr.write("serve.py: the Slack listener still runs another version of foundry. Run /foundry:listen start.\n")
+    except OSError:
+        pass
+
+
 @one_at_a_time
 def cmd_start(port):
     url = "http://127.0.0.1:%d/" % port
@@ -487,6 +528,8 @@ def cmd_start(port):
     for _ in range(50):
         if (health(port) or {}).get("version") == VERSION:
             print(url)
+            if kept(port):
+                advise(clean_env())
             return
         if p and p.poll() is not None:
             break

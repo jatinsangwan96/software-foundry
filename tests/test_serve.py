@@ -69,12 +69,16 @@ class Page(Case):
         import autostart, backlog
         self.plan()  # for its token
         self.assertEqual(self.add(now=True)[0], 200)
-        self.assertEqual(self.add(now=True, text="again")[0], 200)  # a double click
+        self.assertEqual(self.add(now=True)[0], 200)  # a double click
+        code, said = self.add(now=True, text="better words")  # changed after a reply that got lost
+        self.assertEqual((code, said["added"]), (409, True))
         with backlog.Backlog() as b:
             self.assertEqual([(i["ref"], i["text"], i["now"], i["repo"]) for i in b.items()], [("p0123456789ab", "Search notes", True, None)])
         for bad in ({"text": " "}, {"text": "x" * 4001}, {"text": None}, {"now": "yes"}, {"type": "auto"}, {"repo": "nope"}, {"ref": "slack-1-2"}, {"type": "review"}, {"text": "[now]"}):
             self.assertEqual(self.add(**dict({"ref": "p0123456789ac"}, **bad))[0], 400, bad)
         self.assertEqual(self.add(type="review", text="https://github.com/o/r/pull/3", ref="p0123456789ad")[0], 200)
+        self.assertEqual(self.add(ref="p0123456789ae", text="Wait")[0], 200)
+        self.assertEqual(self.add(ref="p0123456789ae", text="Wait", now=True)[0], 409)
         self.assertEqual((self.add("/api/pause", on=True)[0], autostart.paused()), (200, True))
         self.assertEqual(self.add("/api/pause", on=1)[0], 400)
         autostart.note("n1", "x")

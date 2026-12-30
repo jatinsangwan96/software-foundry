@@ -78,8 +78,8 @@ async function tick(force) {
 async function post(path, body) {
   try {
     const r = await fetch(path, {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify(body)}), b = await r.json();
-    return r.ok ? b : {error: b.error || "It could not be done."};
-  } catch { return {error: "Foundry's page server did not answer, so nothing was changed."}; }
+    return r.ok ? b : {...b, error: b.error || "It could not be done."};
+  } catch { return {error: "Foundry's page server did not answer, so this may not have been done. Try again."}; }
 }
 
 /* a new request. What is being written stays in the form: the list is redrawn beside it, never the form's own text */
@@ -108,7 +108,7 @@ $("#add").onsubmit = async e => {
   N.busy = true; form();
   const b = await post("/api/add", {text, repo: N.repo || null, type: N.type, now: N.when === "now", ref: N.ref});
   N.busy = false;
-  if (b.error) { N.error = b.error; return form(); }
+  if (b.error) { N.error = b.error; if (b.added) { N.ref = fresh().ref; last = ""; tick(true); } return form(); }
   const {repo} = N; N = {...fresh(), repo}; $("#want").value = "";
   src = rp = ""; $("#q").value = ""; shown = STEP; form(); show(false); last = ""; await tick(true); $("#list").scrollTop = 0;
 };
