@@ -152,9 +152,22 @@ def plain(text, bot):
     return html.unescape(text).strip()
 
 
+def beside_text(part):
+    """The words in the blocks and attachments of a message."""
+    if isinstance(part, list):
+        return [t for x in part for t in beside_text(x)]
+    if not isinstance(part, dict):
+        return []
+    here = [part[k] for k in ("pretext", "title", "text") if isinstance(part.get(k), str) and part[k].strip()]
+    inside = [t for k, x in part.items() if isinstance(x, (dict, list)) for t in beside_text(x)]
+    return here + inside or [t for t in [part.get("fallback")] if isinstance(t, str)]
+
+
 def words(m, bot):
     """What a message says. An app often says it in the parts beside the text: then the pull requests named there."""
     text = plain(m.get("text"), bot)
+    if not text:
+        text = plain("\n".join(dict.fromkeys(beside_text([m.get("attachments"), m.get("blocks")]))), bot)[:4000]
     if intake.PR.search(text):
         return text
     beside = json.dumps([m.get("blocks"), m.get("attachments")], ensure_ascii=False)
@@ -174,7 +187,7 @@ class Bot:
         self.web.retry_handlers.append(RateLimitErrorRetryHandler(max_retry_count=3))
         me = self.web.auth_test()
         self.id, self.name, self.team, self.bot_id = me["user_id"], me["user"], me["team_id"], me.get("bot_id")
-        self.people, self.places, self.own = {}, {}, set()
+        self.people, self.places, self.own, self.inside = {}, {}, set(), {self.id}
         self.new, self.work = path("inbox", "new"), queue.Queue()
         os.makedirs(self.new, mode=0o700, exist_ok=True)
 
@@ -233,6 +246,8 @@ class Bot:
                 shown = (u.get("profile") or {}).get("display_name") or u.get("real_name") or user
                 if own(u, self.team):
                     self.own.add(user)
+                if own(dict(u, is_bot=False), self.team):  # an app of the workspace too, which may never ask for anything
+                    self.inside.add(user)
                 self.people[user] = shown + (" (from another company)" if u.get("team_id") != self.team else "")
             except Exception:
                 return user
@@ -308,17 +323,22 @@ class Bot:
                 if not cursor:
                     return
 
-        def one(m):
-            return {"who": self.person(m["user"]) if m.get("user") else m.get("username") or "a bot", "text": "" if m.get("user") == self.id else words(m, self.id), "recent": float(m["ts"]) >= since}
+        def one(m, silent=False):
+            who = self.person(m["user"]) if m.get("user") else m.get("username") or "a bot"
+            silent = silent or m.get("user") == self.id
+            return {"ts": m["ts"], "channel": channel, "who": who, "text": "" if silent else words(m, self.id), "files": None if silent else m.get("files"),
+                    "recent": float(m["ts"]) >= since, "inside": m.get("user") in self.inside}
 
-        for m in pages(self.web.conversations_history, oldest="%.6f" % (since - OLD_THREADS)):  # an older thread may have new replies
-            if m.get("subtype") not in (None, "bot_message", "file_share", "thread_broadcast"):  # who came and went
+        first = since - OLD_THREADS  # an older thread may have new replies
+        for m in pages(self.web.conversations_history, oldest="%.6f" % first):
+            gone = m.get("subtype") not in (None, "bot_message", "file_share", "thread_broadcast")  # who came and went, or a message that was deleted
+            if gone and not m.get("reply_count") or float(m.get("latest_reply") or m["ts"]) < since:
                 continue
-            if float(m.get("latest_reply") or m["ts"]) < since:
+            if m.get("thread_ts", m["ts"]) != m["ts"] and float(m["thread_ts"]) >= first:  # a reply shown in the channel too: it is read in its thread
                 continue
             more = [x for x in pages(self.web.conversations_replies, ts=m["ts"]) if x["ts"] != m["ts"]] if m.get("reply_count") else []
             ours = m.get("user") == self.id or "<@%s" % self.id in (m.get("text") or "")  # its own words, or asked of it already
-            said.append(dict(one(m), ts=m["ts"], files=m.get("files"), channel=channel, ours=ours, replies=[one(x) for x in more if x.get("user") != self.id]))
+            said.append(dict(one(m, gone), ours=ours, replies=[one(x) for x in more if x.get("user") != self.id]))
         return said
 
     def say(self, e, text):
