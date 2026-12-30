@@ -26,14 +26,14 @@ Prefer `merge`: it lets parts be built side by side. What the parts share (names
 
 Before it, run `parts.py check J`. Problems in the plan go back to the spec-writer. What it says cannot run here is shown to the user with the plan: adding `local` to that repo's config first lets it be tried before anything merges. Unknowns are settled here, and a changed contract is written by the spec-writer; a repo that is not set up is the user's to settle (run `/foundry:init` there, or leave that part out).
 
-Ask once, for everything: show each part (repo, what it delivers, version, branch, needs), the contracts and the one design. **Approve**: copy `spec.md` into `H/repos/<repo>/plans/` for each repo, run `parts.py create J`, then `parts.py next J`. When it is a plan that changed: a part `create` calls `no longer in the plan` has work in it, so abandon it with the user's yes before `next`; one it calls `changed after it started` goes through § Sending a part back. The status is then `parts`, and this session is done: print each part with its `claude attach` command. **Change something** works as for any job.
+Ask once, for everything: show each part (repo, what it delivers, version, branch, size, needs), the contracts and the one design. **Approve**: copy `spec.md` into `H/repos/<repo>/plans/` for each repo, run `parts.py create J`, then `parts.py next J`. When it is a plan that changed: a part `create` calls `no longer in the plan` has work in it, so abandon it with the user's yes before `next`; one it calls `changed after it started` goes through § Sending a part back. The status is then `parts`, and this session is done: print each part with its `claude attach` command, or what it waits for (loop.md § Building places). **Change something** works as for any job.
 
 ## Statuses
 
 The job: … `plan` → `parts` → `whole-check` → `landing` → `done`, or `escalated`, `abandoned`.
 A part: `queued` → `build` → `verify` → `review` → `approve` → `built` → `pr` → `merge` → … as any job, from `pr` on.
 
-**queued** (a part, in its own session) → create the worktree (git-safety § checkouts), then **build**, round 1.
+**queued** (a part, in its own session) → **build**, as drive.md says. A part that is sent back waits here too, for its next round.
 
 **build to approve** (a part) → as drive.md says, with these differences:
 - Before the builder, when the part needs another for `build`: `local.py link <part>`. Run it again before verify, because an install removes the link.

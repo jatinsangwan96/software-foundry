@@ -42,6 +42,7 @@ sys.dont_write_bytecode = True
 import autostart  # noqa: E402
 import board  # noqa: E402
 import intake  # noqa: E402
+import places  # noqa: E402
 import repos  # noqa: E402
 import sessions  # noqa: E402
 import starts  # noqa: E402
@@ -371,6 +372,7 @@ class Bot:
             self.each("report", self.look, sessions)
             if self.each("start a request", autostart.tick, sessions):
                 log.info("started one request")
+            self.each("start a waiting build", lambda _: places.fill(), None)
             time.sleep(LOOK)
 
     # -- a new channel --

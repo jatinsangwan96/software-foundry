@@ -9,7 +9,7 @@
 It is off until someone turns it on. A chat's listener does the work, by calling tick() and news() while
 it runs (references/intake/chat.md § Starting by itself). Only a line marked [auto] ever starts, once: if
 that fails, it stays in the backlog for a person. Its session is locked (locked.py): it goes as far as the plan or the
-finished review, and the user goes on from there in a session of their own. A job that waits for a person does not count as at work.
+finished review, and the user goes on from there in a session of their own. A job that waits for a person, or is being built, does not count as at work: building has places of its own (places.py).
 """
 import contextlib
 import fcntl
@@ -26,6 +26,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import backlog  # noqa: E402
 import board  # noqa: E402
+import places  # noqa: E402
 import repos  # noqa: E402
 import reviews  # noqa: E402
 import starts  # noqa: E402
@@ -102,6 +103,8 @@ def at_work(entry, root, jobs, live):
     if failed(entry, live):
         return False
     for job in family(root, jobs) if root else [None]:
+        if job and "session" in places.place(job):
+            continue
         s = held(job, root, entry) if job else entry
         # A review that waits for its author is at work again while its next round starts.
         waits = job and job.get("waiting_on") and not (job is root and job.get("status") == "posted" and s is entry)
@@ -254,7 +257,7 @@ def news(sessions, address):
             s = held(j, job, entry)
             sid = (s or {}).get("session")
             there = bool(sid and live and sid in live and running(s, live))
-            if j is job:  # its session is locked, so the answer belongs in another one
+            if s is entry:  # its session is locked, so the answer belongs in another one
                 there_to_ask, how = False, "/foundry:status " + board.code(j)
             else:
                 there_to_ask, how = there, "claude attach " + sid if there else "/foundry:status " + board.code(j)

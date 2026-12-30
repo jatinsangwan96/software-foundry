@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start Claude sessions in the background, and tell whether one is still running.
 
-Used by starts.py (requests from the backlog) and parts.py (the parts of a job). It has no command of its own.
+Used by starts.py (requests from the backlog), places.py (jobs that wait to be built) and parts.py (the parts of a job). It has no command of its own.
 """
 import json
 import os
@@ -24,14 +24,20 @@ def claude():
     return shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
 
 
-def live():
-    """{session id: its entry} for the background sessions Claude Code knows; None if it cannot say."""
+def everyone():
+    """{session id: its entry} for every session Claude Code knows, the user's own too; None if it cannot say."""
     try:
         out = subprocess.run([claude(), "agents", "--json", "--all"], capture_output=True, text=True,
                              timeout=15, stdin=subprocess.DEVNULL, env=clean_env())
-        return {a["id"]: a for a in json.loads(out.stdout) if isinstance(a, dict) and a.get("id")}
+        return {a.get("id") or a["sessionId"]: a for a in json.loads(out.stdout) if isinstance(a, dict) and (a.get("id") or a.get("sessionId"))}
     except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
         return None
+
+
+def live():
+    """The same for the background sessions, which alone have a short id."""
+    known = everyone()
+    return None if known is None else {i: a for i, a in known.items() if a.get("id")}
 
 
 def running(s, known):
