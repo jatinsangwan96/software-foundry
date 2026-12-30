@@ -306,7 +306,7 @@ def status(name, only, given):
     going = [shown(name, only, d, j) for d, j in board.every_job(board.home()) if j.get("status") not in autostart.OVER and sees(name, only, j) and repo in (None, j.get("repo")) and not j.get("parent")]
     with backlog.Backlog() as b:
         wait = [i["ref"] for i in b.items() if i["state"] == "open" and connections.of(i["ref"]) == name and (i["repo"] is None or i["repo"] in only) and repo in (None, i["repo"])]
-    return {"jobs": going[-100:], "requests": [state(name, only, r) for r in wait[-100:]], "paused": autostart.paused()}
+    return {"jobs": going[-100:], "requests": [state(name, only, r) for r in wait[-100:]], "paused": autostart.paused(), **({"pull_requests": open_ones(name, only, repo)} if repo else {})}
 
 
 def the_repos(name, only, given):
@@ -402,6 +402,18 @@ def state(name, only, ref):
     if not i or i["state"] == "done":
         return dict(out, state="closed")
     return dict(out, state="could not start" if entry.get("error") else "waiting", when="now" if i["auto"] else "later", paused=autostart.paused())
+
+
+def open_ones(name, only, repo):
+    """The open pull requests of a repo, the last changed first, and what foundry did about each. None when GitHub does not say now."""
+    at = {"repo_path": only[repo][0], "remote": only[repo][1], "pr": {}}
+    try:
+        found = reviews.gh(at, "repos/%s/pulls?state=open&sort=updated&direction=desc&per_page=50" % at["remote"])
+    except reviews.Held:  # Unreachable is one too
+        return None
+    jobs = {j["pr"].get("number"): (d, j) for d, j in sorted(board.every_job(board.home()), key=lambda x: x[1]["id"]) if j.get("type") == "review" and str(j.get("remote")).lower() == at["remote"] and isinstance(j.get("pr"), dict)}
+    return [{"pull_request": p.get("html_url"), "title": " ".join(str(p.get("title")).split())[:200], "author": reviews.login(p), "draft": bool(p.get("draft")), "into": (p.get("base") or {}).get("ref"), "updated": p.get("updated_at"),
+             "review": dict(shown(name, only, *jobs[p["number"]]), new_commits=(p.get("head") or {}).get("sha") != jobs[p["number"]][1]["pr"].get("head")) if p.get("number") in jobs else None} for p in found]
 
 
 def on_github(name, only, repo, number):
@@ -512,7 +524,7 @@ def fit(ref, only, words):
     except OSError:
         written = ""
     names = locked.not_for(only, plain=False)
-    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), written) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
+    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), " ".join([written] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
         return ""
     return words
 

@@ -417,6 +417,19 @@ class Reviews(Doors):
         self.assertEqual(autostart.tick(self.sessions), new["ref"])
         self.assertNotIn("private", json.dumps([said, new, self.ask("status"), door.events("bot", 0)]))
 
+    def test_the_open_pull_requests_of_a_repo(self):
+        self.board("new", "mine", "type=review", "repo=my-app", "remote=o/my-app", "round=1", "name=Said by the user", 'pr={"number": 7, "url": "%s", "head": "%s"}' % (self.URL, self.head))
+        found = [{"number": 7, "html_url": self.URL, "title": "A  fix", "user": {"login": "bob"}, "head": {"sha": "c" * 40}, "base": {"ref": "dev"}}, {"number": 8, "html_url": "x", "title": "B", "user": None, "head": {}, "draft": True}]
+        with mock.patch.object(reviews, "gh", return_value=found) as gh:
+            a, b = self.ask("status", repo="my-app")["pull_requests"]
+            self.assertIn("repos/o/my-app/pulls?", gh.call_args[0][1])
+            self.no(404, "status", repo="hidden")
+            self.assertNotIn("pull_requests", self.ask("status"))
+        self.assertEqual((a["title"], a["author"], a["into"], a["review"]["new_commits"], b["review"], b["draft"]), ("A fix", "bob", "dev", True, None, True))
+        self.assertNotIn("Said by the user", json.dumps(a))
+        with mock.patch.object(reviews, "gh", side_effect=reviews.Unreachable("no")):
+            self.assertIsNone(self.ask("status", repo="my-app")["pull_requests"])
+
     def test_no_key_ends_what_is_not_its_own(self):
         self.board("new", "mine", "type=review", "repo=my-app", "remote=o/my-app", "round=1", 'pr={"number": 7, "url": "%s", "head": "%s"}' % (self.URL, self.head))
         d, _ = door.review_of("o/my-app", 7)
@@ -514,6 +527,10 @@ class Events(Doors):
         ref, d, job = self.begun()
         self.repo("secret-app")
         only = connections.scope("bot")
+        with mock.patch.dict(door.about_owner, at=time.time(), words={"corp", "ann"}):  # as from ann@corp.com
+            self.assertTrue(door.fit(ref, dict(only, **{"corp-web": ("x", "corp/corp-web")}), "corp-web needs a test"))
+            self.assertFalse(door.fit(ref, only, "corp needs a test"))
+            self.assertFalse(door.fit(ref, dict(only, **{"corp-web": ("x", "corp/corp-web")}), "ask ann at corp"))
         self.assertTrue(door.fit(ref, only, "a hidden button"))  # a word, and the name of a repo
         for bad in ("use ghp_" + "a" * 36, "write to someone@else.example", "see o/hidden", "as in secret-app"):
             self.assertEqual(door.fit(ref, only, bad), "", bad)
