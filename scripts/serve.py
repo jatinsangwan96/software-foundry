@@ -134,7 +134,7 @@ def view(sessions):
             continue
         row = {k: i[k] for k in ("ref", "repo", "type", "text")}
         prefix = i["ref"].split("-")[0]
-        row["source"] = SOURCES.get(prefix) or (connections.of(i["ref"]) or "by hand").capitalize() if "-" in i["ref"] else "By hand"
+        row["source"] = SOURCES.get(prefix) or (connections.record(i["ref"]).get("connection") or "by hand").capitalize() if "-" in i["ref"] else "By hand"
         row["status"], row["job"], row["session"], row["error"] = "open", None, None, None
         known = s and s.get("session") and (live is None or s["session"] in live)
         if known and not s.get("auto"):  # a session that started by itself is locked: there is nothing to answer in it
@@ -153,7 +153,7 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
-        row["auto"] = (i["now"] or i["auto"] and (auto or connections.of(i["ref"]))) and not s and row["status"] == "open"
+        row["auto"] = (i["now"] or i["auto"] and (auto or connections.leave(i["ref"]))) and not s and row["status"] == "open"
         if row["auto"]:  # it starts by itself: say what it waits for
             held = autostart.no_room(sessions)[0] if held is None else held
             row["held"] = held

@@ -15,9 +15,9 @@ How a program on this machine asks foundry for work and hears what becomes of it
 |---|---|---|
 | `add` | `from`, `title` (one line, 300 characters), `words` (the message), `talk` (what was said before it), `type` (`feature`, `bug`, `upkeep`, `review`, `design`, `question`), `when` (`now` or `later`; later unless given), `urgent` (a bug that cannot wait), `repo` (a name from `repos`, or left out: the plan decides), `pull_request` (its address, for a review), `pictures` (base64, at most 8) | the request, below. The same `from.id` twice changes nothing. 409 when the pull request is closed or has a review already, with `job` or `ref` |
 | `start` | `ref` | starts one that was kept for later |
-| `more` | `ref`, `from`, `words`, `pictures`, `outside` (true: whoever wrote it is not of the team; kept for the user alone when the request runs by itself) | the request, with `held` |
-| `again` | `pull_request`, `from`, `by` (who asks) | the job, with `due` (whether another round starts) and `why` |
-| `answer` | `job`, `question` (its number), `decision` (one sentence), `by` | which questions of the job are still `open`. Who may decide is for the program to know |
+| `more` | `ref`, `from`, `words`, `pictures`, `outside` (true: whoever wrote it is not of the team; it is kept for the user alone) | the request, with `held` |
+| `again` | `pull_request`, `from`, `by` (who asks) | the job, with `due` (whether another round starts) and `why`. A review the Slack listener began ends then, and a new one takes its place: the answer is a request. One of the user's own is left to them |
+| `answer` | `job`, `question` (its number), `decision` (one sentence), `by` | which questions of the job are still `open`. Who may decide is for the program to know. 409 when the user decided it, or took the job over |
 | `remember` | `words`, `repo` or none, `from` | keeps a proposed rule until the user weighs it. It changes nothing by itself |
 | `status` | `job`, or `pull_request`, or `refs`, or `repo`, or nothing | a job; the pull request as it stands on GitHub, with `missing` (what still stops an approval); requests; or all that goes on and waits |
 | `repos` | | the repos the key opens, with what people call them |
@@ -35,8 +35,8 @@ How a program on this machine asks foundry for work and hears what becomes of it
 | `added` | the request is in the backlog | `when` |
 | `started` | work began, or a new round | `job`, `round` from the second on |
 | `needs-owner` | the user has to say something | `what`: `plan`, `answer`, `review`, `decision`, `merge`, `deploy`, `other` |
-| `question` | a review or a bug needs a product decision | `job`, `number`, `text` (the question, an example, A, B, a suggestion) |
+| `question` | a review or a bug needs a product decision (one that cannot be told in a chat is a `needs-owner`) | `job`, `number`, `text` (the question, an example, A, B, a suggestion) |
 | `finished` | something came of it | `what`: `review` (`verdict`, `comments`, `reason`, `pull_request`), `answer` (`text`), `report` (what is wrong with a bug, in `text`), `pull request`, `merged`, `done`, `stopped`, `closed` |
 | `failed` | it could not start or go on | `why` |
 
-An answer is told only when the user lets answers go out without reading them first (`autostart.py answers on`); else it is a `needs-owner`. A text that holds what looks like a key, or says something about the user that nobody wrote in the request, is left empty.
+An answer is told only when the user lets answers go out without reading them first (`autostart.py answers on`); else it is a `needs-owner`. A text that holds what looks like a key, or says something about the user or a repo the key does not open that nobody wrote in the request, is left empty.

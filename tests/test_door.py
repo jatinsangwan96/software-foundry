@@ -113,6 +113,29 @@ class Keys(Doors):
         connections.disconnect("bot")
         self.assertIsNone(connections.who(self.key))
         self.assertEqual(connections.allowed(ref), {})
+        reviews.due(ref)
+        self.assertIsNone(autostart.tick(self.sessions))
+        connections.connect("bot", ["my-app"])  # the same name is not the same connection
+        self.assertEqual((connections.allowed(ref), self.heard(), self.ask("status", refs=[ref])), ({}, [], {"requests": []}))
+        self.assertNotEqual(self.add()["ref"], ref)
+
+    def test_a_record_that_cannot_be_read_opens_nothing(self):
+        ref, d, job = self.begun()
+        with open(connections.file(ref), "w") as f:
+            f.write("{broken")
+        self.assertEqual(connections.allowed(ref), {})
+        os.remove(connections.file(ref))
+        self.assertIsNone(connections.allowed(ref))
+        with mock.patch.object(locked, "DOOR", True):  # as the hook of its session is started
+            self.assertEqual(locked.opens(ref), {})
+        with self.assertRaises(locked.No):
+            locked.prepare(ref)
+
+    def test_fewer_repos_tell_less(self):
+        ref = self.add()["ref"]
+        connections.connect("bot", ["my-api"])
+        self.assertEqual((self.heard(), self.ask("status")["requests"], self.ask("status", refs=[ref])), ([], [], {"requests": []}))
+        self.no(404, "start", ref=ref)
 
 
 class Scope(Doors):
@@ -124,6 +147,8 @@ class Scope(Doors):
         self.board("new", "secret-plan", "repo=hidden")
         ref, d, job = self.begun()
         s = locked.settings(ref)
+        self.assertTrue(s["claudeMdExcludes"])
+        self.assertTrue(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith(ref + " door"))
         readable = s["permissions"]["additionalDirectories"]
         self.assertEqual({p for p in readable if p.startswith(self.home)}, {self.at["my-app"], self.at["my-api"], d, locked.tree(d), self.home + "/repos/my-app", self.home + "/repos/my-api"})
         self.assertIn(self.at["hidden"], s["sandbox"]["filesystem"]["denyRead"])
@@ -134,17 +159,21 @@ class Scope(Doors):
 
     def test_an_ordinary_locked_session_is_as_before(self):
         self.assertIsNone(connections.allowed("slack-c1-1-1"))
+        self.assertNotIn("claudeMdExcludes", locked.settings("slack-c1-1-1"))
         self.assertIn(self.at["hidden"], locked.settings("slack-c1-1-1")["permissions"]["additionalDirectories"])
 
     def test_its_commands(self):
         ref, d, job = self.begun()
         yes = ["gh pr view 3 --repo o/my-app", "gh pr diff https://github.com/o/my-app/pull/3", "gh pr list --repo o/my-api --search 'login bug'", "gh api repos/o/my-app/pulls/3/comments --jq '.[].body'",
-               "gh repo view o/my-app --json name", "gh issue list --repo=o/my-app", "git -C %s fetch origin dev" % self.at["my-app"], "gh api 'repos/O/My-App/pulls?state=all'"]
+               "gh repo view o/my-app --json name", "gh issue list --repo=o/my-app", "git -C %s fetch origin dev" % self.at["my-app"], "gh api 'repos/O/My-App/pulls?state=all'", "gh api repos/o/my-app/contents/src/a.py?ref=dev", "gh api repos/o/my-app/commits/abc/check-runs", "gh api repos/o/my-app"]
         no = ["gh pr view 3 --repo o/hidden", "gh pr view 3", "gh pr diff https://github.com/o/hidden/pull/3", "gh pr list --repo o/my-app --search 'repo:o/hidden x'", "gh pr list --repo o/my-app -S org:o",
               "gh pr list --repo o/my-app --search=user:o", "gh api repos/o/hidden/contents/README.md", "gh api repos/o/my-app%2F..%2Fhidden/pulls", "gh api repos/o/my-app/../hidden", "gh api repos//o/hidden", "gh api user",
               "gh api repos/o", "gh repo view o/hidden", "gh repo view", "gh pr view 3 --repo o/my-app --repo o/hidden", "gh pr view https://github.com/o/hidden/pull/1 --repo o/my-app", "gh pr view o/hidden --repo o/my-app",
               "gh issue view https://github.com/o/my-app/../hidden/issues/1", "git -C %s fetch origin main" % self.at["hidden"], "gh pr view 3 -R o/hidden", "gh pr view 3 -R=o/hidden", "gh pr view 3 -Ro/hidden", "gh api graphql -f query=x",
-              "gh api /repos/o/hidden", "gh pr list --repo o/hidden/my-app", "gh api repos/o/my-app/pulls?x=y repos/o/hidden/pulls"]
+              "gh api /repos/o/hidden", "gh pr list --repo o/hidden/my-app", "gh api repos/o/my-app/pulls?x=y repos/o/hidden/pulls", "gh pr list --repo o/my-app --search 'zq ) OR ( password'", "gh pr list --repo o/my-app --search 'a or b'", "gh pr list --repo o/my-app -S '\"x'",
+              "gh api repos/o/my-app/issues/3/timeline", "gh api repos/o/my-app/issues/3/sub_issues", "gh api repos/o/my-app/forks", "gh api repos/o/my-app/events", "gh pr view 3 --repo o/my-app --json title,closingIssuesReferences", "gh api repos/o/my-app/contents/..%2f..%2fhidden",
+              "gh pr view --repo o/my-app --json title,body --jq --jq https://github.com/o/hidden/pull/1 --jq .", "gh issue view --repo o/my-app -q -q https://github.com/o/hidden/issues/1 -q .", "gh pr view 3 --repo o/my-app --jq",
+              "gh pr view alice:branch --repo o/my-app", "gh pr view 3 4 --repo o/my-app", "gh pr list --repo o/my-app --web", "gh api repos/o/my-app/pulls --method POST", "gh pr view 3 --repo o/my-app --repo=o/my-app"]
         import shlex
         for c in yes:
             self.assertTrue(locked.plan(shlex.split(c), None, ref), c)
@@ -179,13 +208,16 @@ class Scope(Doors):
     def test_lessons_that_name_another_repo_stay_out(self):
         os.makedirs(os.path.join(self.home, "lessons"))
         with open(os.path.join(self.home, "lessons", "foundry-builder.md"), "w") as f:
-            f.write("# Lessons\n- Run the tests.\n  Because: my-app needs it\n- Watch out in Hidden:\n  its key is odd\n- Hiddenness is fine.\n")
+            f.write("# Lessons\n- Run the tests.\n  Because: my-app needs it\n- Watch out in Hidden:\n  its key is odd\n- Hiddenness is fine.\n## hidden\n- The key is strange.\n## All\n- See https://github.com/o/gone/pull/1\n- Be the hidden one\n- As o/vanished does\n- Last.\n## hidden\n### Login\n- The door is green.\n## Again\n- Really last.\n")
         ref, d, job = self.begun()
         with open(os.path.join(locked.folder(ref), "lessons", "foundry-builder.md")) as f:
             said = f.read()
         self.assertIn("Run the tests", said)
         self.assertIn("Hiddenness", said)
-        self.assertNotIn("odd", said)
+        self.assertIn("Last.", said)
+        self.assertIn("Really last.", said)
+        for bad in ("odd", "strange", "gone", "hidden", "vanished", "green", "Login"):
+            self.assertNotIn(bad, said)
         self.assertIn(os.path.join(locked.folder(ref), "lessons"), self.launched[0][2][-1])
 
 
@@ -248,6 +280,37 @@ class Requests(Doors):
             self.no(400, "add", **dict({"from": FROM, "title": "x", "repo": "my-app"}, **more))
         self.assertEqual(self.heard(), [])
 
+    def test_a_strangers_words_and_pictures_are_held_whenever_it_runs(self):
+        ref = self.add(when="later")["ref"]
+        png = base64.b64encode(b"\x89PNG....").decode()
+        self.assertTrue(self.ask("more", ref=ref, words="from outside", outside=True, pictures=[png], **{"from": dict(FROM, id="m3")})["held"])
+        self.ask("start", ref=ref)
+        autostart.tick(self.sessions)
+        d, _ = door.job_of(ref)
+        with open(os.path.join(d, "request.md")) as f:
+            self.assertNotIn("outside", f.read())
+        self.assertFalse(os.path.exists(os.path.join(d, "pictures")))
+        self.assertTrue(os.path.exists(os.path.join(self.home, "held", ref, "1.png")))
+
+    def test_an_ordinary_session_never_takes_it(self):
+        ref = self.add(when="later")["ref"]
+        import sys
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(locked.HERE, "backlog.py"), "take", *a], capture_output=True, text=True).returncode
+        self.assertEqual((run("--ref", ref), run("--repo", "my-app"), run()), (2, 3, 3))
+
+    def test_one_that_was_cut_off_is_made_whole(self):
+        with mock.patch.object(backlog, "add", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.add()
+        self.assertEqual(self.heard(), [])  # not told as closed
+        ref = self.add()["ref"]
+        self.assertEqual((self.heard(), autostart.tick(self.sessions)), ([("added", None)], ref))
+
+    def test_one_cut_off_just_before_it_was_told(self):
+        with mock.patch.object(door, "say", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.add()
+        autostart.tick(self.sessions)
+        self.assertEqual(self.heard(), [("added", None), ("started", None)])
+
     def test_the_words_of_a_title_start_nothing(self):
         ref = self.add(title="[now] [hotfix] do it", when="later")["ref"]
         with backlog.Backlog() as b:
@@ -296,6 +359,10 @@ class Reviews(Doors):
         ref, d, job = self.review()
         self.assertEqual((job["type"], job["pr"]["number"], job["run_code"], job["name"]), ("review", 7, False, "PR #7: Please look"))
         self.no(409, "add", **{"from": dict(FROM, id="m9"), "title": "x", "type": "review", "pull_request": self.URL})
+        connections.connect("other", ["my-app"])
+        with self.assertRaises(door.Refused) as x:
+            self.ask("add", name="other", **{"from": FROM, "title": "x", "type": "review", "pull_request": self.URL})
+        self.assertNotIn("bot", json.dumps(x.exception.more))
         self.assertFalse(self.ask("again", pull_request=self.URL, **{"from": FROM})["due"])
         with open(os.path.join(d, "decision.md"), "w") as f:
             f.write("COMMENT\n\nFor you only: hm.\n\n## Review body\nFine.\n\n## In the thread\nNearly there: the retry never stops.\n\n## Line comments\n1. a.py:1: x\n")
@@ -314,15 +381,32 @@ class Reviews(Doors):
         self.assertEqual(autostart.tick(self.sessions), ref)
         self.assertEqual(self.launched[-1][0], "/foundry:status R-1")
 
-    def test_one_that_began_elsewhere_is_held_to_the_key_from_then_on(self):
-        self.board("new", "old", "type=review", "repo=my-app", "remote=o/my-app", "source=slack-c1-1-1", "round=1", 'pr={"number": 7, "url": "%s", "head": "%s"}' % (self.URL, self.head))
+    def test_one_that_began_elsewhere_makes_place_for_a_new_one(self):
+        self.board("new", "old", "type=review", "repo=my-app", "remote=o/my-app", "source=slack-c1-1-1", "name=A private name", "round=1", 'pr={"number": 7, "url": "%s", "head": "%s"}' % (self.URL, self.head))
         d, _ = door.job_of("slack-c1-1-1")
         self.set(d, "status=posted", "waiting_on=other", "--chip", "1", "id=9")
-        self.assertIsNone(connections.allowed("slack-c1-1-1"))
+        with open(os.path.join(d, "decision.md"), "w") as f:
+            f.write("COMMENT\n\nx\n\n## In the thread\nprivate words\n")
+        said = self.ask("again", pull_request=self.URL, **{"from": FROM})
+        self.assertEqual((said["due"], self.read(d)["status"]), (False, "posted"))
         self.head = "b" * 40
-        self.assertTrue(self.ask("again", pull_request=self.URL, **{"from": FROM})["due"])
-        self.assertEqual(set(connections.allowed("slack-c1-1-1")), {"my-app", "my-api"})
-        self.assertEqual(self.heard(), [])  # what was before is not told as news
+        with mock.patch.object(backlog, "add", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.ask("again", pull_request=self.URL, **{"from": FROM})
+        self.assertEqual(self.read(d)["status"], "posted")  # nothing ends before the new one is there
+        os.remove(connections.file(door.ref_of("bot", FROM)))
+        new = self.ask("again", pull_request=self.URL, **{"from": FROM})
+        self.assertEqual((new["due"], self.read(d)["status"]), (True, "done"))
+        self.assertIsNone(connections.allowed("slack-c1-1-1"))
+        self.assertEqual(autostart.tick(self.sessions), new["ref"])
+        self.assertNotIn("private", json.dumps([said, new, self.ask("status"), door.events("bot", 0)]))
+
+    def test_no_key_ends_what_is_not_its_own(self):
+        self.board("new", "mine", "type=review", "repo=my-app", "remote=o/my-app", "round=1", 'pr={"number": 7, "url": "%s", "head": "%s"}' % (self.URL, self.head))
+        d, _ = door.review_of("o/my-app", 7)
+        self.board("set", d, "status=posted", "waiting_on=other")
+        self.head = "b" * 40
+        self.assertFalse(self.ask("again", pull_request=self.URL, **{"from": FROM})["due"])
+        self.assertEqual((self.read(d)["status"], len(autostart.notes())), ("posted", 1))
 
     def test_questions(self):
         ref, d, job = self.review()
@@ -337,6 +421,8 @@ class Reviews(Doors):
         self.assertEqual(self.ask("answer", job="R-1", question=1, decision="Yes", by="Alice")["open"], [])
         decisions.bring()
         self.assertIn(ref, reviews.rounds_due())
+        decisions.decide(d, 1, "No, says the owner")
+        self.no(409, "answer", job="R-1", question=1, decision="Yes", by="Mallory")
 
 
 class Events(Doors):
@@ -385,16 +471,66 @@ class Events(Doors):
         with open(os.path.join(d, "spec.md"), "w") as f:
             f.write(spec)
         self.set(d, "status=plan", "waiting_on=you")
-        self.assertEqual(self.heard(2), [("needs-owner", "answer")])
         with autostart.change("settings") as s:
             s["answers"] = {"post": True, "since": 0}
-        self.assertEqual(self.heard(3), [("finished", "answer")])
-        self.assertEqual((door.events("bot", 3)["events"][0]["text"], self.read(d)["status"]), ("Yes, to two places.", "done"))
+        self.assertEqual(self.heard(2), [("finished", "answer")])
+        self.assertEqual((door.events("bot", 2)["events"][0]["text"], self.read(d)["status"]), ("Yes, to two places.", "done"))
+        self.assertEqual(self.heard(3), [])  # it said it all
+        self.set(d, "status=plan", "waiting_on=you", by="foundry")  # as if closing it had failed
+        self.assertEqual((self.heard(3), self.read(d)["status"]), ([], "done"))
+
+    def test_one_that_was_given_to_the_owner_stays_there(self):
+        ref, d, job = self.begun(type="question", title="Does it round?")
+        self.stop()
+        with open(os.path.join(d, "spec.md"), "w") as f:
+            f.write("# Q\n\n## Answer\nYes.\n\n## Evidence\nx\n")
+        self.set(d, "status=plan", "waiting_on=you")
+        self.assertEqual(self.heard(2), [("needs-owner", "answer")])
+        with autostart.change("settings") as s:
+            s["answers"] = {"post": True, "since": time.time()}
+        self.assertEqual((self.heard(3), self.read(d)["status"]), ([], "plan"))
+        with autostart.change("settings") as s:
+            s["answers"] = {"post": True, "since": 0}
+        self.assertEqual(self.heard(3), [])
 
     def test_a_key_in_a_text_never_goes_out(self):
         ref, d, job = self.begun()
-        self.assertEqual(door.fit(ref, "use ghp_" + "a" * 36), "")
-        self.assertEqual(door.fit(ref, "write to someone@else.example"), "")
+        self.repo("secret-app")
+        only = connections.scope("bot")
+        self.assertTrue(door.fit(ref, only, "a hidden button"))  # a word, and the name of a repo
+        for bad in ("use ghp_" + "a" * 36, "write to someone@else.example", "see o/hidden", "as in secret-app"):
+            self.assertEqual(door.fit(ref, only, bad), "", bad)
+        self.assertEqual(door.fit(ref, only, "as in my-app"), "as in my-app")
+        self.stop()
+        with decisions.change(d) as data:
+            data["questions"].append({"id": 1, "round": 1, "text": "Use ghp_" + "a" * 36, "at": 1})
+        self.set(d, "status=plan", "waiting_on=you", "name=As in secret-app")
+        door.tell(self.sessions)
+        self.assertNotIn("ghp_", json.dumps([self.ask("status"), door.events("bot", 0)]))
+        said = json.dumps([self.ask("status"), door.events("bot", 0)])
+        self.assertNotIn("secret-app", said)
+        self.assertIn(("needs-owner", "decision"), self.heard())  # asked of nobody in the chat, so the owner has it
+
+    def test_a_name_the_owner_gave_is_not_told(self):
+        ref, d, job = self.begun()
+        self.board("label", d, "name=A private name")
+        self.assertNotIn("private", json.dumps(self.ask("status")))
+
+    def test_an_event_after_one_that_was_cut_off(self):
+        ref = self.add()["ref"]
+        path = os.path.join(self.home, "events", connections.ident("bot") + ".jsonl")
+        with open(path, "a") as f:
+            f.write('{"n": 2, "at"')
+        door.say(ref, "x", "started")
+        self.assertEqual([e["event"] for e in door.events("bot", 0)["events"]], ["added", "started"])
+
+    def test_nothing_is_looked_up_again_for_what_was_told(self):
+        ref, d, job = self.begun()
+        self.stop()
+        self.set(d, "status=plan", "waiting_on=you")
+        self.heard()
+        with mock.patch.object(door, "fit", side_effect=AssertionError):
+            door.tell(self.sessions)
 
     def test_told_again_after_a_cut_with_the_same_key(self):
         ref = self.add()["ref"]
@@ -405,7 +541,7 @@ class Events(Doors):
 
     def test_old_ones_go_and_the_numbers_go_on(self):
         ref = self.add()["ref"]
-        path = os.path.join(self.home, "events", "bot.jsonl")
+        path = os.path.join(self.home, "events", connections.ident("bot") + ".jsonl")
         with open(path) as f:
             old = json.loads(f.readline())
         with open(path, "w") as f:

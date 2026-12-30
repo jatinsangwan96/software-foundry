@@ -282,7 +282,7 @@ def answer(channel, root, reply, owner=None):
     return settled, opened, []
 
 
-def decide(job_dir, number, text):
+def decide(job_dir, number, text, by="owner"):
     """What was decided somewhere the listener does not hear: on the pull request, or in a meeting."""
     job = repos.read(os.path.join(job_dir, "job.json"))
     if bug(job):  # without a listener nobody has read the report yet
@@ -292,7 +292,7 @@ def decide(job_dir, number, text):
         q = next((q for q in data["questions"] if q["id"] == number), None)
         if not q:
             sys.exit("reviews.py: this job has no product question %d" % number)
-        q.update(decision=" ".join(text.split())[:400], decided_at=time.time(), in_review=None)
+        q.update(decision=" ".join(text.split())[:400], decided_at=time.time(), in_review=None, decided_by=by)
 
 
 def found(job_dir):
@@ -343,7 +343,7 @@ def bring(_=None):
                 board.code(job), board.name(job), "\n".join("• " + q["decision"] for q in new), (job.get("pr") or {}).get("url") or ""))
             note_down(d, n, [], new)
             continue
-        if not (autostart.settings() or connections.of(job.get("source"))) or last.get("tries") == TRIES:  # nothing starts by itself, or it did not work out
+        if not (connections.leave(job["source"]) if connections.of(job.get("source")) else autostart.settings()) or last.get("tries") == TRIES:  # nothing starts by itself, or it did not work out
             autostart.note("product-%s-%s-by-hand" % (job["id"], n), "The product questions of %s %s are decided. Bring it to the pull request with /foundry:status %s\n%s" % (
                 board.code(job), board.name(job), board.code(job), "\n".join("• " + q["decision"] for q in new)))
             with change(d) as data:

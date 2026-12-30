@@ -167,7 +167,7 @@ def queued(tried, chat=True):
     """Open lines that start by themselves and were never tried, urgent ones first: [now], and [auto] where chat says so or
     it came through the door, whose key is the leave."""
     with backlog.Backlog() as b:
-        items = [i for i in b.items() if i["state"] == "open" and (i["now"] or i["auto"] and (chat or connections.of(i["ref"]))) and i["ref"] not in tried]
+        items = [i for i in b.items() if i["state"] == "open" and (i["now"] or i["auto"] and (chat or connections.leave(i["ref"]))) and i["ref"] not in tried]
     return sorted(items, key=lambda i: i["type"] != "hotfix")
 
 
@@ -207,7 +207,7 @@ def no_room(sessions):
 def tick(sessions):
     """Start the next request, if there is one and there is room. Its ref, or None."""
     chat = bool(settings())
-    wait, rounds = queued(sessions.get(), chat), [r for r in reviews.rounds_due() if chat or connections.of(r)]
+    wait, rounds = queued(sessions.get(), chat), [r for r in reviews.rounds_due() if chat and connections.of(r) is None or connections.leave(r)]
     if not wait and not rounds:
         return None
     why, by_ref, busy = no_room(sessions)
@@ -261,7 +261,7 @@ def finish(sessions):
         except reviews.Unreachable:  # tried again the next time
             continue
         except reviews.Moved as x:
-            if settings():
+            if settings() or connections.leave(job["source"]):
                 reviews.overtaken(d)
                 reviews.say(d, "status=posted", "waiting_on=other", "wait=New commits came in while it was reviewed")
                 reviews.due(job["source"])

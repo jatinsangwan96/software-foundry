@@ -150,6 +150,8 @@ def start(refs, sessions, auto=False, now=False):
 
 def again(ref, code, sessions, round_):
     """Start the next round of a review, locked like the first. An error, or None."""
+    if connections.allowed(ref) == {}:
+        return "Its connection opens no repo any more."
     if not sessions.claim(ref, True):
         return STARTING
     try:

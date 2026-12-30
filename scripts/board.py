@@ -372,7 +372,7 @@ def cmd_new(args):
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
             "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "size": None, "place": None, "interventions": [],
-            "asked_by": None, "taken_over": False, "history": [], "created": t, "updated": t,
+            "asked_by": None, "taken_over": not os.environ.get("FOUNDRY_BY"), "history": [], "created": t, "updated": t,
         }
         for k, v in sets:
             if k in ("id", "slug"):
@@ -479,6 +479,8 @@ def cmd_label(args):
         check_relations(sets, job["id"], {j.get("id"): (d, j) for d, j in every_job(h)})
         for k, v in sets:
             job[k] = v
+        if not os.environ.get("FOUNDRY_BY"):
+            job["taken_over"] = True
         write_json(path, job)
         sync_board(h, board, job, job_dir)
         relate(h, board, job["id"], {k for k, _ in sets if k in ("parent", "children")})

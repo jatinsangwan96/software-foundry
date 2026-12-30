@@ -27,6 +27,7 @@ NAME = re.compile(r"[a-z][a-z0-9]{1,19}")
 TAKEN = ("slack", "gh", "product", "h", "b", "p")   # what other refs begin with
 REF = re.compile(r"[a-z][a-z0-9-]{2,63}")
 KEYCHAIN = "foundry-door"
+GONE = "?"             # never a name
 
 
 def home(*parts):
@@ -86,6 +87,11 @@ def scope(name):
     return out
 
 
+def ident(name):
+    """What tells this connection from an earlier one of the same name, whose requests and events are not its own."""
+    return (every().get(name) or {}).get("id")
+
+
 def connect(name, wanted, new_key=False):
     """Make a connection, or change its repos. (its key, or None when it kept the old one). Raises ValueError."""
     if not NAME.fullmatch(name) or name in TAKEN:
@@ -104,13 +110,18 @@ def connect(name, wanted, new_key=False):
         old = data.get(name)
         if new_key or not isinstance(old, dict) or not old.get("key"):
             key = "fk_" + secrets.token_urlsafe(32)
-        data[name] = {"key": hashed(key) if key else old["key"], "repos": opens, "since": old["since"] if isinstance(old, dict) and old.get("since") else time.time()}
+        data[name] = {"id": old["id"] if isinstance(old, dict) and old.get("id") else secrets.token_hex(6), "key": hashed(key) if key else old["key"], "repos": opens, "since": old["since"] if isinstance(old, dict) and old.get("since") else time.time()}
     return key
 
 
 def disconnect(name):
     with change(home("connections.json")) as data:
-        return data.pop(name, None) is not None
+        old = data.pop(name, None)
+    if isinstance(old, dict) and re.fullmatch(r"[0-9a-f]{12}", str(old.get("id"))):
+        for end in ("", ".lock", ".last"):
+            with contextlib.suppress(OSError):
+                os.remove(home("events", old["id"] + ".jsonl" + end))
+    return old is not None
 
 
 # ---- what came through them ----
@@ -120,14 +131,26 @@ def file(ref):
 
 
 def record(ref):
-    """{connection, from, told, at} of a request that came through the door, or {}."""
-    return repos.read(file(ref)) if isinstance(ref, str) and REF.fullmatch(ref) else {}
+    """{connection, id, from, told, at, repo} of a request that came through the door, or {}. One that is there and cannot
+    be read belongs to nobody, and opens nothing."""
+    if not isinstance(ref, str) or not REF.fullmatch(ref):
+        return {}
+    return repos.read(file(ref)) or ({"connection": GONE} if os.path.lexists(file(ref)) else {})
 
 
 def of(ref):
-    """The connection a request belongs to, or None. One that was withdrawn still counts: its requests then open nothing."""
+    """The connection a request belongs to, None for one that did not come through the door, and GONE when its
+    connection was withdrawn: then it opens nothing."""
     r = record(ref)
-    return r.get("connection") if r else None
+    if not r:
+        return None
+    name = r.get("connection")
+    return name if isinstance(name, str) and r.get("id") and r["id"] == ident(name) else GONE
+
+
+def leave(ref):
+    """Whether a request may start by itself because its connection stands: the key is the leave."""
+    return of(ref) in every()
 
 
 def allowed(ref):
