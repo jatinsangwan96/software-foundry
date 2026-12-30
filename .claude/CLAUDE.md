@@ -30,6 +30,8 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/local.py`, `scripts/vite-linked.mjs` | Run a job's parts together on this machine, from what each repo's config says under `local`. No command, variable or port of any repo belongs in them. |
 | `scripts/sessions.py` | Starts background Claude sessions, for `starts.py`, `places.py` and `parts.py`. |
 | `scripts/starts.py` | Starts backlog requests and keeps `sessions.json`, for the page server and the listener alike, so neither starts what the other is starting. |
+| `scripts/connections.py` | Who holds a key, which repos it opens, and what came through it. Every limit of such a request is looked up here. |
+| `scripts/door.py` | The requests and events for programs outside foundry (`references/door.md`). No request approves, builds, merges, deploys, reads a file or runs a command: keep it that way. What a key does not open is answered in the same words as what does not exist. |
 | `scripts/launchd.py` | Keeps the page server running on macOS, from login on. |
 | `scripts/autostart.py` | Which requests start by themselves, the limits, the pause, and what there is to report. `[now]` is the user's word: an ordinary session. `[auto]` came from a chat: off by default, and always locked. Once each; it never answers a stop. Knows no chat in particular. |
 | `scripts/intake.py` | Turns a chat message into backlog lines: sorts it with a model call that has no tools, finds the repo from what is written. Knows no chat in particular. |
@@ -37,7 +39,7 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/reviews.py` | The one place a review is posted from: it checks the draft against the diff and the PR as it is now, and posts only what is written for the author. Also the next round of a review. |
 | `scripts/decisions.py` | Product questions a review or a bug raised: kept, asked in the thread they belong to, and brought back once decided. Knows no chat in particular. |
-| `scripts/locked.py` | The lock on sessions nobody started by hand: Claude Code's sandbox settings, and a hook that carries out a few exact read commands outside it. Anything unknown stays in the sandbox. A new command there needs an attack tried against it. |
+| `scripts/locked.py` | The lock on sessions nobody started by hand: Claude Code's sandbox settings, and a hook that carries out a few exact read commands outside it. A request from the door is held to its key's repos and its own job. Anything unknown stays in the sandbox. A new command there needs an attack tried against it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 
 `${CLAUDE_PLUGIN_ROOT}` expands in SKILL.md text but not in the Bash environment.

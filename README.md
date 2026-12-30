@@ -75,6 +75,8 @@ To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude
 
 ## Requests from Slack
 
+**From another program.** `/foundry:connect <name>` gives a program on this machine a key, and you choose which repos it opens. With it the program can add requests, to start now or later, ask how things stand, pass on answers, and hear what becomes of them (`references/door.md`). It cannot approve, build, merge or deploy. What it asks for runs in a locked session that can read those repos and its own job, and nothing else on this machine that is foundry's or in your home folder; every other repo is answered as if it did not exist.
+
 `/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a feature, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. You start it from the backlog page, unless you let requests start by themselves.
 
 The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
@@ -129,6 +131,8 @@ scripts/parts.py               creates and starts the parts of a job, and says w
 scripts/local.py               runs a job's parts together on this machine; vite-linked.mjs is its Vite config
 scripts/sessions.py            starts background Claude sessions; used by starts.py and parts.py
 scripts/starts.py              starts backlog requests, and remembers which session has which
+scripts/connections.py         who holds a key, and which repos it opens
+scripts/door.py                requests and events for programs that hold a key
 scripts/launchd.py             keeps the page server running from login on (macOS)
 scripts/autostart.py           which requests start by themselves, the limits, and what to report
 scripts/reviews.py             posts a finished review, and begins its next round

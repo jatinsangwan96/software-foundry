@@ -212,6 +212,18 @@ def add(repo, text, kind="feature", start="", ref=None):
     return ref, line.strip(), None
 
 
+def set_auto(ref):
+    """A request that was kept for later may start by itself now, in a locked session. Its state, or None."""
+    with Backlog() as b:
+        item = b.find(ref)
+        if item and item["state"] == "open" and not item["auto"]:
+            mark(b, item, " ", ref=True)
+            m = re.match(r"^(- \[.\] (?:\([^()\n]+\) )?(?:\[(?:hotfix|review)\]\s*)*)", b.lines[item["n"]])
+            b.lines[item["n"]] = m.group(1) + "[auto] " + b.lines[item["n"]][m.end():]
+            b.save()
+        return item and item["state"]
+
+
 def cmd_add(args):
     pos, opt = options(args, {"--auto", "--now"}, {"--type", "--ref"})
     if len(opt.keys() & {"--auto", "--now"}) == 2:

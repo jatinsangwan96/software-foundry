@@ -103,10 +103,10 @@ class Now(Case):
         self.assertIn("24 hours", autostart.no_room(self.sessions)[0])
 
     def test_a_start_that_failed_is_not_repeated(self):
-        self.fail = "no claude"
+        self.broken = "no claude"
         self.add("abc1", "now")
         autostart.tick(self.sessions)
-        self.fail = None
+        self.broken = None
         self.assertIsNone(autostart.tick(self.sessions))
         self.assertEqual([(r["status"], r["error"], r["auto"]) for r in serve.view(self.sessions)], [("failed", "no claude", False)])
 

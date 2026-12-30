@@ -372,7 +372,7 @@ def cmd_new(args):
             "preview": {"port": None, "pid": None, "started": None}, "pr": None,
             "round": 0, "rework_rounds": 0, "rounds": [], "skills_used": {}, "tag": [],
             "research": False, "source": None, "parent": None, "children": [], "links": [], "part": None, "needs": [], "size": None, "place": None, "interventions": [],
-            "asked_by": None, "history": [], "created": t, "updated": t,
+            "asked_by": None, "taken_over": False, "history": [], "created": t, "updated": t,
         }
         for k, v in sets:
             if k in ("id", "slug"):
@@ -450,6 +450,8 @@ def cmd_set(args):
         job["updated"] = now()
         if job.get("status") != old:
             job["history"] = (job["history"] if isinstance(job.get("history"), list) else []) + [{"at": job["updated"], "status": job.get("status")}]
+        if not os.environ.get("FOUNDRY_BY"):  # neither a locked session nor foundry itself: what is written in it from now on may be the user's own
+            job["taken_over"] = True
         if job.get("waiting_on") != "you":
             job["asked_by"] = None
         elif any(k in ("status", "waiting_on") for k, _ in sets):  # which session brought it to this stop (answers.py)

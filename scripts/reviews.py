@@ -98,7 +98,7 @@ def draft(job_dir):
     parts = re.split(r"^## (.+?)\s*$", rest, flags=re.M)
     named = [(parts[i].strip().lower(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
     # The body may have headings of its own: it ends where the next part of the file begins.
-    ends, body, lines, now = {"line comments", "product questions", "answered on the pull request", "dropped", "evidence"}, None, "", None
+    ends, body, lines, now = {"in the thread", "line comments", "product questions", "answered on the pull request", "dropped", "evidence"}, None, "", None
     for name, said in named:
         if name == "review body" or name in ends:
             now = name
@@ -123,6 +123,16 @@ def draft(job_dir):
             raise Held("a line comment could not be read: " + row.strip()[:80])
     credit = re.compile(r"\s*\((?:(?:security|code|ux|ui|compat|data)(?:,\s*|\s+and\s+)?)+\)\s*$")
     return verdict, parts[0].strip(), body.strip(), [(p, n, credit.sub("", (t + "\n" + textwrap.dedent("\n".join(more))).rstrip()).strip()) for p, n, t, more in out]
+
+
+def reason(job_dir):
+    """What decision.md says for the chat thread: the verdict and why, in a few plain sentences. "" when it says nothing."""
+    try:
+        with open(os.path.join(job_dir, "decision.md"), encoding="utf-8") as f:
+            m = re.search(r"^## In the thread[^\n]*\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S | re.I)
+    except OSError:
+        m = None
+    return m.group(1).strip()[:1500] if m else ""
 
 
 def shown(job, base, head):
@@ -232,7 +242,7 @@ def post_now(job_dir, chosen, leave):
 
 
 def say(job_dir, *changes):
-    p = subprocess.run([sys.executable, os.path.join(HERE, "board.py"), "set", job_dir, *changes], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, os.path.join(HERE, "board.py"), "set", job_dir, *changes], capture_output=True, text=True, env=dict(os.environ, FOUNDRY_BY=os.environ.get("FOUNDRY_BY") or "foundry"))
     if p.returncode:
         raise Held("the job could not be updated: " + p.stderr.strip()[-200:])
 

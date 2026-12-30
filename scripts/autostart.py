@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import backlog  # noqa: E402
 import board  # noqa: E402
+import connections  # noqa: E402
 import places  # noqa: E402
 import repos  # noqa: E402
 import reviews  # noqa: E402
@@ -163,15 +164,16 @@ def own_word(sessions, jobs, by_ref, live):
 
 
 def queued(tried, chat=True):
-    """Open lines that start by themselves and were never tried, urgent ones first: [now], and [auto] where chat says so."""
+    """Open lines that start by themselves and were never tried, urgent ones first: [now], and [auto] where chat says so or
+    it came through the door, whose key is the leave."""
     with backlog.Backlog() as b:
-        items = [i for i in b.items() if i["state"] == "open" and (i["now"] or i["auto"] and chat) and i["ref"] not in tried]
+        items = [i for i in b.items() if i["state"] == "open" and (i["now"] or i["auto"] and (chat or connections.of(i["ref"]))) and i["ref"] not in tried]
     return sorted(items, key=lambda i: i["type"] != "hotfix")
 
 
 def thread(ref):
     """What the refs of one thread share: the chat, the channel and the message it began with (intake.py)."""
-    return ref.split("-")[:4]
+    return ref.split("-")[:2 if connections.of(ref) else 4]
 
 
 def today(mine):
@@ -205,7 +207,7 @@ def no_room(sessions):
 def tick(sessions):
     """Start the next request, if there is one and there is room. Its ref, or None."""
     chat = bool(settings())
-    wait, rounds = queued(sessions.get(), chat), reviews.rounds_due() if chat else []
+    wait, rounds = queued(sessions.get(), chat), [r for r in reviews.rounds_due() if chat or connections.of(r)]
     if not wait and not rounds:
         return None
     why, by_ref, busy = no_room(sessions)
@@ -310,7 +312,7 @@ def answer(job, ref):
     if reviews.SECRET.search(text):
         return None, "it holds what looks like a key or a password"
     try:
-        with open(home("inbox", ref + ".md"), encoding="utf-8") as f:
+        with open(home("door" if connections.of(ref) else "inbox", ref + ".md"), encoding="utf-8") as f:
             written = "\n".join(x[2:] for x in f if x.startswith("> "))  # what people wrote, not what was noted beside it
     except OSError:
         written = ""

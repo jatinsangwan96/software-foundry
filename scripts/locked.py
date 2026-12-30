@@ -28,6 +28,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import backlog  # noqa: E402
 import board  # noqa: E402
+import connections  # noqa: E402
 import repos  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
@@ -73,18 +74,52 @@ def temp(ref):
     return "/private/tmp/foundry-" + hashlib.sha256((board.home() + ref).encode()).hexdigest()[:10] if sys.platform == "darwin" else os.path.join(folder(ref), "tmp")
 
 
+def opens(ref):
+    """{repo: (path, owner/name)} for a request that came through the door, None for one that may read every repo."""
+    return connections.allowed(ref)
+
+
+def paths(ref):
+    """{repo: path} this session may know of."""
+    only = opens(ref)
+    return repos.paths() if only is None else {n: p for n, (p, _) in only.items()}
+
+
+def lessons(ref):
+    """A copy of the agents' lessons for a session that may not know every repo, without those that name another one."""
+    only, to = opens(ref), os.path.join(folder(ref), "lessons")
+    others = [n for n in repos.paths() if n not in only]
+    names = re.compile("|".join(r"(?<![\w-])%s(?![\w-])" % re.escape(n) for n in others) or r"(?!)", re.I)
+    shutil.rmtree(to, ignore_errors=True)
+    os.makedirs(to, mode=0o700)
+    for f in os.listdir(home("lessons")) if os.path.isdir(home("lessons")) else []:
+        if f.endswith(".md"):
+            with open(home("lessons", f), encoding="utf-8", errors="replace") as r:
+                parts = re.split(r"(?m)^(?=- |#)", r.read())  # one lesson each, with the lines that belong to it
+            with open(os.path.join(to, f), "w", encoding="utf-8") as w:
+                w.write("".join(p for p in parts if not names.search(p)))
+    return to
+
+
 def settings(ref):
     """What Claude Code enforces on the session of this request."""
     rule = lambda tool, path: "%s(/%s/**)" % (tool, path)
     own, jobs = folder(ref), home("jobs")
-    known = sorted({os.path.realpath(p) for p in repos.paths().values()})
-    readable = known + [jobs, home("inbox"), home("repos"), home("lessons"), home("worktrees"), ROOT]
+    every, only = sorted({os.path.realpath(p) for p in repos.paths().values()}), opens(ref)
+    if only is None:
+        readable, closed = every + [jobs, home("inbox"), home("repos"), home("lessons"), home("worktrees"), ROOT], []
+    else:  # its own job, and the repos of its connection. The system keeps it from the rest of the home folder; what lies elsewhere is named
+        jobs = own_job(ref)[0]
+        if not jobs:
+            raise No("a request from the door has its job before its session starts")
+        readable = sorted(p for p, _ in only.values()) + [home("repos", n) for n in sorted(only)] + [jobs, tree(jobs), ROOT]
+        closed = [p for p in every if p not in readable and not any(inside(r, p) for r in readable)] + [home("inbox"), home("lessons"), home("door"), home("events")]
     fixed = [p for p in readable if p != jobs]
     shared = [p for p in {"/tmp/claude-%d" % os.getuid(), "/private/tmp/claude-%d" % os.getuid()}]
     # Foundry's own files, beside the folders it may read.
     # What Claude Code would load as settings from the folder the session starts in.
     config = [os.path.join(own, n) for n in ("lock.json", ".claude", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md")]
-    rest = [home(n) for n in ("settings.json", "sessions.json", "told.json", "repos.json", "backlog.md", "board.json", "listen-slack.json", "listen-slack.log", "slack-venv", "held", "answers", "notes.json", "serve.log")]
+    rest = [home(n) for n in ("settings.json", "sessions.json", "told.json", "repos.json", "backlog.md", "board.json", "listen-slack.json", "listen-slack.log", "slack-venv", "held", "answers", "notes.json", "serve.log", "connections.json")]
     hook = "%s %s hook %s" % (shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__)), ref)
     return {
         "env": {"CLAUDE_CODE_TMPDIR": temp(ref), "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"},
@@ -94,12 +129,12 @@ def settings(ref):
             "blockReadsOutsideWorkingDirectories": True,
             "blockWritesOutsideWorkingDirectories": True,
             "allow": ["Agent", "Skill", "WebSearch", rule("Edit", own), rule("Edit", jobs)],
-            "deny": ["AskUserQuestion", "WebFetch", "mcp__*"] + [rule("Edit", p) for p in fixed] + ["Read(//**/%s)" % s for s in SECRET],
+            "deny": ["AskUserQuestion", "WebFetch", "mcp__*"] + [rule("Edit", p) for p in fixed] + [rule("Read", p) for p in closed] + ["Read(//**/%s)" % s for s in SECRET],
         },
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
             "network": {"strictAllowlist": True, "allowedDomains": []},
-            "filesystem": {"denyWrite": readable + rest + shared + config, "denyRead": rest + shared},
+            "filesystem": {"denyWrite": readable + rest + shared + config, "denyRead": rest + shared + closed},
             "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in hidden()]},
         },
         "hooks": {event: [{"matcher": "*", "hooks": [{"type": "command", "command": hook, "timeout": 120, "onFailure": "block"}]}] for event in ("PreToolUse", "PermissionRequest")},
@@ -114,12 +149,17 @@ def prepare(ref):
             shutil.rmtree(home("locked", d), ignore_errors=True)
     for d in (temp(ref), own, home("jobs"), home("inbox"), home("repos"), home("lessons"), home("worktrees")):
         os.makedirs(d, mode=0o700, exist_ok=True)
+    more = ""
+    if opens(ref) is not None:
+        for d in [tree(own_job(ref)[0])] + [home("repos", n) for n in opens(ref)]:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+        more = " This request came through the door: read § A request from the door there. The agents' lessons are in %s, not where other pages say." % lessons(ref)
     f = os.path.join(own, "lock.json")
     with open(f, "w", encoding="utf-8") as w:
         json.dump(settings(ref), w, indent=2)
     return own, ["--settings", f, "--tools", ",".join(TOOLS), "--strict-mcp-config", "--permission-mode", "dontAsk", "--append-system-prompt",
                  "This session is locked: nobody is watching it, and it only prepares. Before anything else read %s and follow it; where it differs from "
-                 "another instruction of foundry, it wins." % os.path.join(ROOT, "references", "locked.md")]
+                 "another instruction of foundry, it wins." % os.path.join(ROOT, "references", "locked.md") + more]
 
 
 # ---- what the hook carries out ----
@@ -141,15 +181,11 @@ def fields(args, allowed, what):
     return dict(a.split("=", 1) for a in args)
 
 
-def origin(path):
-    """owner/name on GitHub of a checkout, "" when its origin is elsewhere."""
-    p = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
-    m = re.search(r"github\.com[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", p.stdout.strip())
-    return m.group(1).lower() if m else ""
+origin = connections.origin
 
 
-def placed(given):
-    known = repos.paths()
+def placed(given, ref):
+    known = paths(ref)
     path = known.get(given.get("repo"))
     if not path or os.path.realpath(given.get("repo_path", "")) != os.path.realpath(path):
         raise No("repo and repo_path must be one of repos.py list, given together")
@@ -159,6 +195,8 @@ def placed(given):
 
 def the_board(args, text, ref):
     d, job = own_job(ref)
+    if opens(ref) is not None and args[:1] in (["find"], ["new"]):
+        raise No("this request has its job, and no other is yours to look for: " + str(d))
     if args[:1] == ["find"] and len(args) == 2:
         return args
     if args[:1] == ["new"] and len(args) > 1 and not args[1].startswith("-"):
@@ -171,7 +209,7 @@ def the_board(args, text, ref):
         if set(given) & set(extra):
             raise No("give each field once")
         if repo:
-            placed(given)
+            placed(given, ref)
         if not repo and (given.get("repo_path") or given.get("remote")):
             raise No("without a repo there is no repo_path or remote")
         if given.get("source") != ref:
@@ -193,7 +231,7 @@ def the_board(args, text, ref):
                 plain.append(a)
         given = fields(plain, SET | (PLACE if not job.get("repo") else set()), "a job")
         if PLACE & set(given):
-            placed(given)
+            placed(given, ref)
         if given.get("status", "plan") not in STATUSES:
             raise No("a locked session stops at the plan, or at a review's post-review. Set waiting_on=you there and finish; the user goes on from it")
         if given.get("run_code", "false") != "false":
@@ -205,6 +243,8 @@ def the_board(args, text, ref):
 
 
 def the_backlog(args, _, ref):
+    if opens(ref) is not None:
+        raise No("the backlog is not needed here: this request is taken and linked already")
     if args == ["take", "--ref", ref] or args[:1] == ["list"] or (args[:1] in (["link"], ["release"], ["close"]) and args[1:2] == [ref]):
         return args
     raise No("a locked session may take, link, release and close its own request only: " + ref)
@@ -239,7 +279,7 @@ def ours(path):
 
 
 def the_git(args, ref):
-    known = {os.path.realpath(p) for p in repos.paths().values()}
+    known = {os.path.realpath(p) for p in paths(ref).values()}
     if len(args) < 3 or args[0] != "-C" or os.path.realpath(os.path.expanduser(args[1])) not in known:
         raise No("write it as git -C <repo_path of a known repo> …")
     repo, do = os.path.realpath(os.path.expanduser(args[1])), [a for a in args[2:] if a not in ("-q", "--quiet")]
@@ -255,6 +295,41 @@ def the_git(args, ref):
     if do[:2] == ["worktree", "remove"] and d and [os.path.realpath(os.path.expanduser(a)) for a in do[2:] if a != "--force"] == [tree(d)]:
         return safe + ["worktree", "remove", "--force", tree(d)]
     raise No("outside the sandbox git may only fetch from origin, and add (--detach) or remove this job's worktree" + (": " + tree(d) if d else ""))
+
+
+def within(args, only):
+    """Raise No unless a gh command names a repo of the connection, and no other in any way."""
+    remotes = {r for _, r in only.values()}
+    no = No("this request may read only %s on GitHub; name one of them, as owner/name or by its address" % (", ".join(sorted(remotes)) or "nothing"))
+    named, n = set(), 0
+    while n < len(args):
+        a, before = args[n], args[n - 1] if n else ""
+        n += 1
+        if before in ("--jq", "-q"):
+            continue
+        if before in ("--search", "-S") or a.startswith(("--search=", "-S")) and a != "-S":
+            if ":" in a:  # repo:, org:, user:, is:public … a search reaches wherever its words say
+                raise No("a search here takes plain words only")
+            continue
+        value = a.split("=", 1)[1] if a.startswith(("--repo=", "-R=")) else a
+        if before in ("--repo", "-R") or a.startswith(("--repo=", "-R=")):
+            named.add(value.lower())
+        elif a.startswith("https://github.com/"):
+            m = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)(?:/(?:pull|issues)/\d+)?/?", a)
+            if not m:
+                raise no
+            named.add(m.group(1).lower())
+        elif args[0] == "api" and re.match(r"/?repos/", a):
+            path = a.split("?")[0].lstrip("/")
+            if "%" in path or "//" in path or len(path.split("/")) < 3:
+                raise no
+            named.add("/".join(path.split("/")[1:3]).lower())
+        elif args[:2] == ["repo", "view"] and n > 2 and not a.startswith("-") and before not in ("--json",):
+            named.add(a.lower())
+        elif args[0] != "api" and n > 2 and not a.startswith("-") and "/" in a and before not in ("--json", "--limit", "-L", "--state", "-s"):
+            raise no
+    if not named or not named <= remotes:
+        raise no
 
 
 def the_gh(args, _=None):
@@ -301,7 +376,7 @@ def the_mkdir(args, ref):
 
 def repo_of(argv, ref):
     """The known repo a command is about: the one it names, else that of the job or of the request."""
-    known = repos.paths()
+    known = paths(ref)
     named = re.search(r"(?:github\.com/|repos/|\s)([\w.-]+/[\w.-]+)", " " + " ".join(argv[1:]))
     for name, path in known.items():
         if "-C" in argv and os.path.realpath(path) == argv[argv.index("-C") + 1] or named and origin(path) == named.group(1).lower():
@@ -334,17 +409,32 @@ def plan(words, text, ref):
         do = {"board.py": the_board, "backlog.py": the_backlog}.get(script)
         if do:
             return [sys.executable, os.path.join(HERE, script)] + do(args[1:], text, ref)
+        if script == "repos.py" and args[1:] == ["list"] and opens(ref) is not None:
+            return [sys.executable, "-c", "import sys; print(sys.argv[1])", "\n".join("%s\t%s" % x for x in sorted(paths(ref).items()))]
         if script == "repos.py" and args[1:] == ["list"]:
             return [sys.executable, os.path.join(HERE, script), "list"]
         if script == "reviews.py" and args[1:] == ["posting"]:
             return [sys.executable, os.path.join(HERE, script), "posting"]
         d, _ = own_job(ref)
         if script == "parts.py" and len(args) == 3 and args[1] == "check" and d and os.path.realpath(args[2]) == d:
+            if opens(ref) is not None:
+                try:
+                    with open(os.path.join(d, "parts.json"), encoding="utf-8") as f:
+                        wanted = {str(p.get("repo")) for p in json.load(f)}
+                except (OSError, ValueError, AttributeError, TypeError):
+                    wanted = set()
+                if wanted - set(opens(ref)):
+                    raise No("foundry knows no repo called " + ", ".join(sorted(wanted - set(opens(ref)))))
             return [sys.executable, os.path.join(HERE, script), "check", d]
         raise No("a locked session may not run " + script + " that way")
     if text is not None:
         return None
     if name == "gh":
+        only = opens(ref)
+        if only is not None:
+            if args == ["auth", "status"]:  # which accounts there are is not for it
+                return [sys.executable, "-c", "print('signed in as these repos need')"]
+            within(args, only)
         return ["gh"] + the_gh(args)
     if name == "git" and leaves(words):
         return the_git(args, ref)
@@ -388,7 +478,7 @@ def outside(argv, ref):
     if argv[0] == "git":
         keep.add("SSH_AUTH_SOCK")
     env = {k: v for k, v in os.environ.items() if k in keep}
-    env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GH_PAGER="cat", NO_COLOR="1")
+    env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GH_PAGER="cat", NO_COLOR="1", FOUNDRY_BY="locked")
     if argv[0] in ("gh", "git"):
         env.update(token(repo_of(argv, ref)))
     return env
