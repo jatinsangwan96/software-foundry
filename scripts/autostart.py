@@ -102,6 +102,11 @@ def failed(entry, live):
     return bool(entry.get("error")) and not (entry.get("session") == "" and running(entry, live))
 
 
+def ended(entry, live):
+    """Whether a locked session has done what it will do. One that waits for an answer never gets any."""
+    return not running(entry, live) or starts.waiting((live or {}).get(entry.get("session")) or {})
+
+
 def at_work(entry, root, jobs, live):
     """Whether a started request uses one of the places: a session of it works, and waits for nobody."""
     if failed(entry, live):
@@ -195,7 +200,7 @@ def finish(sessions):
             reviews.say(d, "waiting_on=you", "wait=Post the review on #%s" % (job.get("pr") or {}).get("number"))
             continue
         live = sessions.live(ask=True)
-        if live is None or running(mine[job["source"]], live):  # it may still be writing
+        if live is None or not ended(mine[job["source"]], live):  # it may still be writing
             continue
         try:
             reviews.post(d)
@@ -327,7 +332,7 @@ def news(sessions, address):
             if not entry or status in OVER:
                 continue
             if j is job and ref in address and live is not None and for_chat(j, ref, entry, told.get(ref, [])):
-                if running(entry, live):  # it may still be writing
+                if not ended(entry, live):  # it may still be writing
                     continue
                 text, why = answer(j, ref)
                 if text:

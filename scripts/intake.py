@@ -907,9 +907,9 @@ def handle(message, source):
         on = bool(autostart.settings())
         auto = on and message.get("own") is True
         all_repos, lines, made, unsure, missing = known(), [], [], False, False
-        answers = 0
+        answers, joined = 0, []
         for r in requests:
-            at, mine = n + len(made), auto
+            at, mine = n + len(made) + len(joined), auto
             ref, kind = message["key"] + ("-%d" % (at + 1) if at else ""), None
             if r["kind"] == "review":
                 pr = pull_request(r, message, sum(x["kind"] == "review" for x in requests) == 1)
@@ -923,6 +923,23 @@ def handle(message, source):
                     lines.append("• %s/%s is not set up in foundry, so I cannot review there." % pr[:2])
                     continue
                 kind, text = "review", "https://github.com/%s/%s/pull/%s" % pr
+                if review_of(("%s/%s" % pr[:2]).lower(), pr[2])[1]:  # reviewed here before: what is wanted is another look
+                    x = sift([pr], message.get("own") is True, False)[0]
+                    if x[0] == "round" and on:
+                        plan = lay_out(message, {"refs": state["refs"][:n] + [q for q, _ in made] + joined}, [x], auto, on)
+                        lines += [s + ". I will say so here." for s in carry_out(message, state, plan)]
+                        joined = joined + [plan["steps"][0]["ref"]]
+                        continue
+                    if x[0] == "going":
+                        later(message, os.path.join(x[2], "said-later.md"))
+                    said = {"round": "it has new commits, and the next round starts when someone picks it up", "going": "I am reviewing it now", "closed": "it is merged or closed",
+                            "same": "there are no new commits since my review. Push the changes, then ask me again", "approved": "I approved it as it is now",
+                            "waits": "it waits for my review already", "outside": "I reviewed it, and another look waits for the person who runs me"}.get(x[0])
+                    if x[0] in ("round", "outside"):
+                        autostart.note("%s-again-%s" % (message["key"], message["id"].replace(".", "-")), "Another look is asked for: %s\n%s" % (text, message.get("link") or ""))
+                    if said:
+                        lines.append("• %s: %s." % (text, said))
+                        continue
             else:
                 repo, text = repo_for(r, message, source, all_repos), r["summary"]
                 kind = "hotfix" if r["kind"] == "bug" and r["urgent"] is True else None
@@ -936,9 +953,10 @@ def handle(message, source):
                          + (" (it waits for a person, because this channel is shared with another company)" if auto and not mine else ""))
         if made:
             record(message, made)
-            state["refs"] = state["refs"][:n] + [r for r, _ in made]
             if on and message.get("to"):
                 state["to"] = message["to"]
+        if made or joined:
+            state["refs"] = state["refs"][:n] + [r for r, _ in made] + joined
         state["review"] = missing
         if answers and answers == len(made) == len(requests):
             return done((todo["first"] + "\n" if todo.get("first") else "") + "I will look into this and answer here.\n" + "\n".join(lines))
