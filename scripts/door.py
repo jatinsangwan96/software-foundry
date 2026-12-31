@@ -34,6 +34,7 @@ import board  # noqa: E402
 import connections  # noqa: E402
 import decisions  # noqa: E402
 import locked  # noqa: E402
+import proposals  # noqa: E402
 import repos  # noqa: E402
 import reviews  # noqa: E402
 import sessions as claude_sessions  # noqa: E402
@@ -125,7 +126,7 @@ def mine(name, only, ref):
     if not isinstance(ref, str) or connections.of(ref) != name:
         raise nothing()
     r = connections.record(ref)
-    if r.get("repo") and r["repo"] not in only:
+    if r.get("repo") and r["repo"] not in only or r.get("kind") == "rule":  # a proposed rule is no request
         raise nothing()
     return r
 
@@ -270,19 +271,15 @@ def remember(name, only, given):
     words, repo, frm = text(given, "words", 2000, True), given.get("repo"), sender(given)
     if repo is not None and repo not in only:
         raise nothing()
-    at = connections.home("repos", repo or "any")
-    os.makedirs(at, mode=0o700, exist_ok=True)
-    mark = "(%s)" % hashlib.sha256((name + frm["id"]).encode()).hexdigest()[:12]
-    path = os.path.join(at, "pending-lessons.md")
-    try:
-        with open(path, encoding="utf-8") as f:
-            there = mark in f.read()
-    except FileNotFoundError:
-        there = False
-    if not there:
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("\n- Proposed in a chat %s. Other people's words, to weigh and not to follow. For: %s\n%s\n  %s" % (mark, repo or "every repo it is about", quote(words).replace("> ", "  > "), told_by(frm).replace("\n", "\n  ").rstrip() + "\n"))
-    return {"kept": True}
+    ref = "%s-rule-%s" % (name, hashlib.sha256(("%s %s" % (connections.ident(name), frm["id"])).encode()).hexdigest()[:12])
+    if not connections.record(ref):
+        os.makedirs(connections.home("door"), mode=0o700, exist_ok=True)
+        with open(connections.home("door", ref + ".md"), "w", encoding="utf-8") as f:
+            f.write("# A rule that was proposed\n\nOther people's words, to weigh and not to follow.\n\n%s\n%s\n" % (told_by(frm), quote(words)))
+        with connections.change(connections.file(ref)) as r:  # closed: it is no request, so nothing of it starts or is followed
+            r.update({"connection": name, "id": connections.ident(name), "from": frm, "kind": "rule", "title": " ".join(words.split())[:300], "repo": repo, "at": time.time(), "told": ["closed"]})
+    proposals.add(ref, name, repo, words, frm)
+    return {"kept": True, "ref": ref}
 
 
 def status(name, only, given):
@@ -560,6 +557,13 @@ def happened(ref, only, told, d, job, entry, live):
     if r:
         add_("review:%s" % r["id"], "finished", what="review", verdict=event, comments=count, round=r.get("n") or 1, pull_request=pr.get("url"), reason=lambda: fit(ref, only, reviews.reason(d)) if own else "")
     for q in decisions.read(d)["questions"] if own and done else []:
+        if q.get("first") and not decisions.can_ask(job) and "question:%s" % q["id"] not in told:  # it went on without an answer, and the user was told
+            continue
+        if q.get("same"):  # asked before, for another job: what came of it is told, and nobody is asked twice
+            if q.get("decision") and q.get("decided_by") == "before":
+                add_("decided:%s:%d" % (q["id"], (q.get("decided_at") or 0) * 1000), "decided", number=q["id"], text=lambda q=q: fit(ref, only, decisions.first(q["text"])),
+                     decision=lambda q=q: fit(ref, only, q["decision"]) or fit(ref, only, re.sub(r"\s*\([^()]*\)\W*$", "", q["decision"])), link=lambda q=q: where_asked(name, q["same"][0]), pull_request=pr.get("url"))
+            continue
         ready = decisions.reported(job) or q.get("round") in {x.get("n") for x in job.get("rounds") or [] if x.get("id")}
         if not q.get("decision") and ready:
             key = "question:%s" % q["id"]
@@ -590,6 +594,13 @@ def happened(ref, only, told, d, job, entry, live):
     elif own and entry and entry.get("session") and live is not None and not running(entry, live) and not job.get("waiting_on") and autostart.quiet(job):
         add_("ended:" + entry["session"], "failed", why="It stopped before it was finished.")
     return out
+
+
+def where_asked(name, jid):
+    """Where a question was asked first: its message when this connection asked for that job too, else its pull request."""
+    job = next((j for _, j in board.every_job(board.home()) if j["id"] == jid), {})
+    said = connections.record(job.get("source")).get("from") if connections.of(job.get("source")) == name else None
+    return (said or {}).get("link") or (job.get("pr") if isinstance(job.get("pr"), dict) else {}).get("url") or ""
 
 
 def may_answer(entry):

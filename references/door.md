@@ -18,7 +18,7 @@ How a program on this machine asks foundry for work and hears what becomes of it
 | `more` | `ref`, `from`, `words`, `pictures`, `outside` (true: whoever wrote it is not of the team; it is kept for the user alone) | the request, with `held` |
 | `again` | `pull_request`, `from`, `by` (who asks) | the job, with `due` (whether another round starts) and `why`. A review that foundry's own Slack listener began (before 0.25.0) ends then, and a new one takes its place: the answer is a request. One of the user's own is left to them |
 | `answer` | `job`, `question` (its number), `decision` (one sentence), `by` | which questions of the job are still `open`. Who may decide is for the program to know. 409 when the user decided it, or took the job over |
-| `remember` | `words`, `repo` or none, `from` | keeps a proposed rule until the user weighs it. It changes nothing by itself |
+| `remember` | `words`, `repo` or none, `from` | keeps a proposed rule until the user weighs it with `/foundry:retro`. It changes nothing by itself. Its `ref` comes back with the event `rule` |
 | `status` | `job`, or `pull_request`, or `refs`, or `repo`, or nothing | a job; the pull request as it stands on GitHub, with `missing` (what still stops an approval); requests; or all that goes on and waits. With `repo` also its `pull_requests`: the 50 open ones changed last, each with its `review` here; null when GitHub does not answer |
 | `repos` | | the repos the key opens, with what people call them |
 
@@ -36,6 +36,8 @@ How a program on this machine asks foundry for work and hears what becomes of it
 | `started` | work began, or a new round | `job`, `round` from the second on |
 | `needs-owner` | the user has to say something | `what`: `plan`, `answer`, `review`, `decision`, `merge`, `deploy`, `other` |
 | `question` | a review or a bug needs a product decision (one that cannot be told in a chat is a `needs-owner`) | `job`, `number`, `text` (the question, an example, A, B, a suggestion) |
+| `decided` | a question of this job was decided for another one already, so nobody is asked again | `job`, `number`, `text` (the question), `decision`, `link` (where it was asked first) |
+| `rule` | the user weighed a proposed rule | `outcome`: `kept` or `dropped`, `text` (the rule as it was written), `yours` (true: it is about the program itself, which keeps it from now on; the user said yes to this wording) |
 | `finished` | something came of it | `what`: `review` (`verdict`, `comments`, `reason`, `pull_request`), `answer` (`text`), `report` (what is wrong with a bug, in `text`), `pull request`, `merged`, `done`, `stopped`, `closed` |
 | `failed` | it could not start or go on | `why` |
 

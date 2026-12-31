@@ -99,7 +99,7 @@ def draft(job_dir):
     parts = re.split(r"^## (.+?)\s*$", rest, flags=re.M)
     named = [(parts[i].strip().lower(), parts[i + 1].strip()) for i in range(1, len(parts) - 1, 2)]
     # The body may have headings of its own: it ends where the next part of the file begins.
-    ends, body, lines, now = {"in the thread", "line comments", "product questions", "answered on the pull request", "dropped", "evidence"}, None, "", None
+    ends, body, lines, now = {"in the thread", "line comments", "product questions", "asked before", "answered on the pull request", "dropped", "evidence"}, None, "", None
     for name, said in named:
         if name == "review body" or name in ends:
             now = name
@@ -219,25 +219,29 @@ def post_now(job_dir, chosen, leave):
     decisions.found(job_dir)
     asked = decisions.written(job_dir)
     questions = [q for q in decisions.fresh(job_dir, n) if "Q%d" % (asked.index(q) + 1) not in leave]
-    decided = decisions.taken(job_dir, n)
-    if decided:
-        body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(q["text"]), q["decision"]) for q in decided)
-    if questions:
+    decided, again = decisions.taken(job_dir, n), decisions.repeated(job_dir, n)
+    settled = [(q["text"], q["decision"]) for q in decided] + [(t, q["decision"]) for t, q in again if q["decision"]]
+    if settled:
+        body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(t), said) for t, said in settled)
+    waits = [decisions.first(t) + " (Asked already for another change; the answer comes here too.)" for t, q in again if not q["decision"]]
+    if questions or waits:
         body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
             "Whoever decides on the product is asked in the team's chat, or can answer here." if connections.leave(job.get("source")) and not job.get("taken_over") else "Whoever decides on the product, please answer here.",
-            "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
+            "\n".join("%d. %s" % x for x in enumerate([decisions.first(q) for q in questions] + waits, 1)))
     if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")
+    before = repos.read(os.path.join(job_dir, "round-%d" % n, "review-post.json"))  # of a try that was cut off
+    bodies = {body.strip()} | ({str(before.get("body")).strip()} if before.get("commit_id") == head else set())
     review = {"commit_id": head, "event": event, "body": body, "comments": [{"path": p, "line": k, "side": "RIGHT", "body": t} for p, k, t in here]}
+    where = "repos/%s/pulls/%s/reviews" % (job["remote"], pr["number"])
+    # Posted, but not noted, by a try that was cut off: then it is there already.
+    done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() in bodies), None)
     at = os.path.join(job_dir, "round-%d" % n)
     os.makedirs(at, exist_ok=True)
     with open(os.path.join(at, "review-post.json"), "w", encoding="utf-8") as f:
         json.dump(review, f, indent=2, ensure_ascii=False)
-    where = "repos/%s/pulls/%s/reviews" % (job["remote"], pr["number"])
-    # Posted, but not noted, by a try that was cut off: then it is there already.
-    done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() == body.strip()), None)
     done = done or gh(job, "--method", "POST", where, body=review)
-    decisions.note_down(job_dir, n, questions, decided)
+    decisions.note_down(job_dir, n, questions, decided, again)
     say(job_dir, "status=posted", "waiting_on=other", "wait=Author's turn · #%s" % pr["number"], "--chip", str(n), "id=%s" % done["id"])
     return event, len(here), done.get("html_url") or pr["url"]
 

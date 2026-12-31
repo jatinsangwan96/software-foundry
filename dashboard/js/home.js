@@ -4,7 +4,7 @@ import {code, nameOf, place as where, doing, wholeJobs, answerable} from "/js/jo
 /* The commands and agents come from the plugin's own files (/api/plugin). Only what those files do not
    say is written here: how commands are grouped, and what each option means. A command missing from
    GROUPS still shows, under "Other". */
-const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "connect"]]];
+const GROUPS = [["Start work", ["new", "next", "review"]], ["Move a job on", ["status", "rework", "publish", "abandon"]], ["Learn", ["retro"]], ["Release", ["release", "backmerge"]], ["Look", ["board", "metrics"]], ["Set up", ["init", "connect"]]];
 const OPTIONS = {
   new: [["--hotfix", "a fix for something broken in production"], ["--research", "look into the unknowns before writing the plan"], ["--tag @a,@b", "people to mention when it asks for a review"], ["--later", "keep it in the backlog instead of starting now"]],
   next: [["ref", "one exact request, by the code in its {ref:…}"], ["repo", "the next request for that repo"]],
@@ -14,7 +14,7 @@ const OPTIONS = {
 };
 const OPEN = {board: "/board", metrics: "/metrics"};
 const WAY = [["Request", "You add one on the backlog page or in a chat, to start now or later."], ["Plan", "Research if needed, then a written plan. A mockup too when screens change."], ["You approve the plan", "Approve it, change it or drop it.", 1], ["Build", "In its own copy of the repo, on its own branch."], ["Check", "Runs the repo's checks and each promised result."], ["Review", "Security, code, design and more, side by side. Up to two rounds of fixes."], ["Pull request", "Opened, with a review request if the repo wants one."], ["A teammate reviews", "Foundry never approves its own work."], ["You approve the merge", "Only after that review and green checks.", 1], ["You approve the deploy", "Only where a deploy is set up.", 1]];
-const NEVER = ["Build before you approve the plan.", "Post a review on someone's pull request without your yes, unless you turned that on.", "Merge, release or deploy.", "Change your own checkout. Every job works in its own copy.", "Keep a lesson from a job as a rule."];
+const NEVER = ["Build before you approve the plan.", "Post a review on someone's pull request without your yes, unless you turned that on.", "Merge, release or deploy.", "Change your own checkout. Every job works in its own copy.", "Keep a lesson from a job, or a rule from a chat, without your yes."];
 const WHERE = [["~/.claude/foundry/backlog.md", "Every request, open and done."], ["~/.claude/foundry/jobs/", "One folder per job: its plan, checks, reviews and decisions."], ["~/.claude/foundry/repos/<repo>/plans/", "The plans you approved."], ["<repo>/.claude/foundry/config.json", "That repo's settings, kept out of git."]];
 
 const ORDER = ["researcher", "spec-writer", "designer", "builder", "verifier", "review-security", "review-code", "review-ux", "review-ui", "review-compat", "review-data", "approver", "retro"];

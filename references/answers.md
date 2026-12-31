@@ -7,10 +7,10 @@ The user answers a waiting job in its pop-up on the board. `scripts/answers.py` 
 - **Never use AskUserQuestion**, and never end a turn with a question. Where another instruction asks the user, do this instead: when the answer below settles it, go by the answer. Otherwise make it the job's next stop: `board.py set J waiting_on=you wait="<what is needed, in plain words>"`, print the job's state and end the session. The page shows it.
 - When what is missing has no stop of its own (a sign-in, a config, a skill that asks), set `waiting_on=you` with the reason in `wait` at the status the job has. The user goes on from it with `/foundry:status`.
 - Skills of `config.skills` that ask questions are left out; say so in the job's next file.
-- **Lessons before the pull request** (drive.md § pr, 1): dispatch the retro, apply no lesson, and go on. Append each one it proposes, with its route and the job's code, to `~/.claude/foundry/repos/<repo>/pending-lessons.md`; `/foundry:status` offers them to the user.
+- **Lessons before the pull request** (drive.md § pr, 1): dispatch the retro, apply no lesson, and go on. Append each one it proposes, with its route and the job's code, to `~/.claude/foundry/repos/<repo>/pending-lessons.md`; `/foundry:retro` offers them to the user.
 - **Before the pull request opens** nothing is asked anyway: the plan's approval covers building, checking, pushing the job's own branch and opening its pull request. It never covers a merge, a deploy or closing anything.
 
-- **Steps 5 and 6 of `/foundry:status`** (notes and lessons) are for the user: skip them, and never mark a note as read.
+- **Steps 5 and 6 of `/foundry:status`** (notes, rules and lessons) are for the user: skip them, and never mark a note as read.
 
 ## A new request (`/foundry:next <ref>`)
 
