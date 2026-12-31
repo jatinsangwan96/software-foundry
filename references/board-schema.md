@@ -17,25 +17,22 @@
   events/<name>.jsonl            what each connection is told, by number, for 30 days; written by scripts/door.py
   sessions.json                  {backlog ref: the Claude session started for it, and whether it started by itself}, written by scripts/starts.py
   metrics.json                   measurements of every agent run, written only by scripts/metrics.py; it keeps runs whose logs are gone
-  inbox/<ref>.md                 what was written in the chat a request came from, with its pictures in inbox/<ref>/
-  notes.json                     what the owner is to be told alone, on the home page until read and in the chat; written by scripts/autostart.py
+  inbox/                         requests that foundry's own Slack listener took, before 0.25.0: their words in <ref>.md, their pictures in <ref>/.
+                                 Nothing is written there any more, nor in told.json, slack-channels.json, listen-slack.* and slack-venv/
+  notes.json                     what the user is to be told alone, on the home page until read; written by scripts/autostart.py
   notes-seen.json                when each note was written and whether it was read on the page
   round.lock, serve.log          held during a round of the page server; what went wrong in one, without anyone's words
   rounds.json                    reviews whose next round is to start, written by scripts/reviews.py
   held/<ref>.md                  words from outside the workspace, kept from a request that starts by itself; for the user to read
   locked/<ref>/                  the folder of a locked session, with the settings that lock it, written by scripts/locked.py
-  inbox/new/                     messages a listener has written down and not finished with
-  slack-channels.json            the channels the bot has introduced itself in
-  listen-slack.json, .log        the Slack listener's state and log; slack-venv/ holds Slack's library
   board.lock                     held by the board script while it writes, so two writers never overwrite each other
   parts.lock                     held by scripts/parts.py while it creates or starts parts
   places.lock                    held by scripts/places.py while it gives out building places
   settings.json                  optional: {"building": {"places": 4, "large": 6, "load": 3}}: how many places there are to build in, the
                                  size from which a job takes two, and the load for each core above which nothing
                                  new starts to build (0: never mind); "auto" (what may start by itself, the limits, and "paused"),
-                                 "reviews" (post without asking) and
-                                 "slack" (whom to tell) are written by scripts/autostart.py, reviews.py and listen_slack.py
-  told.json                      what was already said in the chat about each request, written by scripts/autostart.py
+                                 "reviews" (post without asking) and "answers" (tell them without asking) are written by
+                                 scripts/autostart.py and reviews.py
   local/                         the running local set, its logs and links, written only by scripts/local.py; never served
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons

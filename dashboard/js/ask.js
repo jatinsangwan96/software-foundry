@@ -48,7 +48,7 @@ function askBox(key, q) {
 }
 function question(n) {
   const q = qs()[n], a = A[n], radio = (v, on, text, tag, extra = "") => `<label class="opt"><input type="radio" id="q${n}-${v}" name="q${n}" data-n="${n}" value="${v}"${on ? " checked" : ""}><span>${esc(text)}</span>${tag ? `<em>${tag}</em>` : ""}${extra}</label>`;
-  return `<fieldset class="q" id="q${n}"><legend>${esc(q.q)}</legend>${q.why ? `<p>${esc(q.why)}</p>` : ""}${q.from === "product" ? `<p>Also asked in the chat thread. Your answer settles it.</p>` : ""}
+  return `<fieldset class="q" id="q${n}"><legend>${esc(q.q)}</legend>${q.why ? `<p>${esc(q.why)}</p>` : ""}${q.from === "product" ? `<p>Whoever asked for this may be deciding it too. Your answer settles it.</p>` : ""}
     ${q.options.length ? "" : `<div class="opts">${area(`own${n}`, a.own, q.q, "Write your answer")}</div>`}<div class="opts"${q.options.length ? "" : " hidden"}>${q.options.map((o, k) => radio(k, a.own === null && a.pick === k, o, k === q.suggested ? "suggested" : "")).join("")}${radio("own", a.own !== null, "My own answer", "", a.own !== null && q.options.length ? area(`own${n}`, a.own, "My own answer", "Write what you want instead") : "")}</div>${askBox(n, q.q)}</fieldset>`;
 }
 function questions() {
@@ -66,7 +66,7 @@ function review() {
   return `<fieldset class="q"><legend>Post it as</legend><div class="opts three">${VERDICT.map(([v, t]) => `<label class="opt"><input type="radio" name="verdict" id="v-${v}" data-v="${v}"${v === verdict ? " checked" : ""}><span>${t}</span>${v === r.verdict ? "<em>suggested</em>" : ""}</label>`).join("")}</div></fieldset>
     <div class="qh"><h3>What the author will read</h3></div><div class="md">${markdown(r.body)}</div>
     ${r.comments.length ? `<div class="qh"><h3>Comments on lines</h3></div><p class="key">Untick what should not be posted.</p><div class="opts">${r.comments.map((c, i) => tick(String(i + 1), `<code>${esc(c.path)}:${c.line}</code><div class="md">${markdown(c.text)}</div>`)).join("")}</div>` : ""}
-    ${r.questions.length ? `<div class="qh"><h3>Questions about the product</h3></div><p class="key">Named in the review, and asked in full in its chat thread.</p><div class="opts">${r.questions.map((t, i) => tick("Q" + (i + 1), esc(t).replace(/\n/g, "<br>"))).join("")}</div>` : ""}`;
+    ${r.questions.length ? `<div class="qh"><h3>Questions about the product</h3></div><p class="key">Named in the review, for whoever decides on the product.</p><div class="opts">${r.questions.map((t, i) => tick("Q" + (i + 1), esc(t).replace(/\n/g, "<br>"))).join("")}</div>` : ""}`;
 }
 const docs = () => [["spec.md", p.type === "review" ? "Read what it is about" : p.kind === "question" ? "Read the answer" : "Read the plan"], ["mockup.html", "See the mockup"], ["decision.md", "Read the decision"]].filter(([f]) => has(f) && (f !== "decision.md" || ["escalated", "review"].includes(D.stop))).map(([f, t]) => `<a class="btn" href="${esc(url(f))}" target="_blank">${t}<i aria-hidden="true"> ↗</i></a>`).join("") + (/^https:\/\//.test(D.pr || "") ? `<a class="btn" href="${esc(D.pr)}" target="_blank" rel="noopener">Open the pull request<i aria-hidden="true"> ↗</i></a>` : "");
 const lines = (t, a) => a?.length ? `<h4>${t}</h4><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";

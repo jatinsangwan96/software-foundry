@@ -15,7 +15,7 @@ home folder only board.json, metrics.json and the files under jobs/ are served.
 
 Every 20 seconds it makes a round (round_): it posts the reviews that are to be posted without asking, collects and brings
 back product questions, starts the next request marked [now] or [auto], and builds what waits for a place. So foundry
-works with no chat connected; a chat's listener only hears, asks and tells. What goes wrong is in serve.log.
+works with no chat connected; a program with a key only asks and hears (door.py). What goes wrong is in serve.log.
 
 /api/add takes a new request, to start now or to keep for later, /api/pause holds or goes on with what starts by itself, and
 /api/note marks a note to the user as read: each like a start, from foundry's own page only.
@@ -80,6 +80,7 @@ MOCKUP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:;
 OWN = ("default-src 'none'; script-src 'self'%s; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 KEEP = 24 * 3600                   # seconds a started request stays on the page
+LISTENER = "foundry.listen-slack"   # what versions before 0.25.0 kept running
 SOURCES = {"slack": "Slack", "gh": "GitHub Issues"}   # ref prefix -> source; anything else is by hand
 
 
@@ -124,7 +125,7 @@ def plugin():
 def view(sessions):
     with backlog.Backlog() as b:
         items = b.items()
-    started, by_ref, live, out, auto = sessions.get(), jobs(), sessions.live(), [], bool(autostart.settings())
+    started, by_ref, live, out = sessions.get(), jobs(), sessions.live(), []
     held = None
     for i in items:
         s, job = started.get(i["ref"]), by_ref.get(i["ref"])
@@ -153,7 +154,7 @@ def view(sessions):
         elif s and recent:
             row.update(status="failed", error="Claude Code could not say what became of its session." if live is None
                        else "Its session ended before a job was created.")
-        row["auto"] = (i["now"] or i["auto"] and (auto or connections.leave(i["ref"]))) and not s and row["status"] == "open"
+        row["auto"] = (i["now"] or i["auto"] and connections.leave(i["ref"])) and not s and row["status"] == "open"
         if row["auto"]:  # it starts by itself: say what it waits for
             held = autostart.no_room(sessions)[0] if held is None else held
             row["held"] = held
@@ -442,7 +443,7 @@ def newer():
     others = [n for n in os.listdir(os.path.dirname(root)) if number(n) > number(VERSION) and os.path.isfile(os.path.join(os.path.dirname(root), n, "scripts", "serve.py"))]
     latest = max(others, key=number, default=None)
     if latest and "version-" + latest not in repos.read(os.path.join(backlog.home(), "notes-seen.json")):
-        autostart.note("version-" + latest, "Foundry %s is installed, and its pages still run %s. Run /foundry:board in Claude Code to change over; if you use the Slack bot, /foundry:listen start too." % (latest, VERSION))
+        autostart.note("version-" + latest, "Foundry %s is installed, and its pages still run %s. Run /foundry:board in Claude Code to change over." % (latest, VERSION))
 
 
 last_fault = {}
@@ -527,12 +528,12 @@ def advise(env):
     secret = [n for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if env.get(n)]
     if secret:
         sys.stderr.write("serve.py: %s is set in this terminal only and is not passed on. Sign in with `claude auth login` and `gh auth login`, or what starts by itself may not work.\n" % " and ".join(secret))
-    try:
-        with open(launchd.file("foundry.listen-slack"), encoding="utf-8", errors="replace") as f:
-            if HERE + os.sep not in f.read():
-                sys.stderr.write("serve.py: the Slack listener still runs another version of foundry. Run /foundry:listen start.\n")
-    except OSError:
-        pass
+
+
+def old_listener():
+    """How to end the Slack listener of an older version, on the error output, for as long as it is there."""
+    if os.path.exists(launchd.file(LISTENER)):
+        sys.stderr.write("serve.py: foundry has no Slack listener any more, and the one of an older version still runs. To end it: launchctl bootout %s/%s; rm %s\n" % (launchd.domain(), LISTENER, launchd.file(LISTENER)))
 
 
 @one_at_a_time
@@ -541,6 +542,8 @@ def cmd_start(port):
     now = health(port)
     if now and now.get("version") == VERSION and now.get("home") == backlog.home() and not now.get("read_only"):
         print(url)
+        if kept(port):
+            old_listener()
         return
     if now is not None:
         end(port)
@@ -567,6 +570,7 @@ def cmd_start(port):
             print(url)
             if kept(port):
                 advise(clean_env())
+                old_listener()
             return
         if p and p.poll() is not None:
             break

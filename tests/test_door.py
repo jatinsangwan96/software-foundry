@@ -445,7 +445,6 @@ class Reviews(Doors):
             data["questions"].append({"id": 1, "round": 1, "text": "Keep it?\nA: Yes\nB: No", "at": 1})
         self.set(d, "status=posted", "waiting_on=other", "round=1", "--chip", "1", "id=55", by="foundry")
         self.assertIn(("question", None), self.heard())
-        self.assertEqual((decisions.to_ask(), decisions.unsure()), ([], []))  # the old listener asks nothing about it
         self.no(404, "answer", job="R-1", question=2, decision="x", by="Alice")
         self.no(404, "answer", job="R-1", question=True, decision="x", by="Alice")
         self.assertEqual(self.ask("answer", job="R-1", question=1, decision="Yes", by="Alice")["open"], [])
@@ -453,6 +452,21 @@ class Reviews(Doors):
         self.assertIn(ref, reviews.rounds_due())
         decisions.decide(d, 1, "No, says the owner")
         self.no(409, "answer", job="R-1", question=1, decision="Yes", by="Mallory")
+
+
+    def test_what_was_decided_without_a_key_is_the_users_to_bring(self):
+        self.board("new", "old", "type=review", "repo=my-app", "remote=o/my-app", "source=slack-c1-1-1", 'pr={"number": 7, "url": "https://github.com/o/my-app/pull/7", "head": "a"}')
+        d, _ = door.job_of("slack-c1-1-1")
+        with decisions.change(d) as data:  # as the Slack listener left it
+            data.update(answers=[{"ts": "1"}])
+            data["questions"].append({"id": 1, "round": 1, "text": "Keep it?", "at": 1, "no": 1, "asked": {"channel": "C1", "thread": "1", "ts": "2", "at": 1, "tagged": []}})
+        self.set(d, "status=posted", "waiting_on=other", by="foundry")
+        decisions.decide(d, 1, "Yes")
+        with mock.patch.object(reviews, "pull", return_value={"state": "open"}):
+            decisions.bring()
+            decisions.bring()
+        self.assertEqual((len(autostart.notes()), reviews.rounds_due()), (1, {}))
+        self.assertIn("/foundry:status R-1", autostart.notes()[0]["text"])
 
 
 class Events(Doors):
@@ -508,6 +522,15 @@ class Events(Doors):
         self.assertEqual(self.heard(3), [])  # it said it all
         self.set(d, "status=plan", "waiting_on=you", by="foundry")  # as if closing it had failed
         self.assertEqual((self.heard(3), self.read(d)["status"]), ([], "done"))
+
+    def test_an_answer_that_names_the_owner_stays_with_them(self):
+        for n, (who, words, sent) in enumerate((("Jane Doe", "Jane Doe runs this.", False), ("Alice", "See https://github.com/janedoe/diary/x", False), ("Alice", "See https://github.com/o/my-app/pull/7", True))):
+            with self.subTest(words), mock.patch.dict(door.about_owner, at=time.time(), words={"jane", "doe", "janedoe"}):
+                ref = "bot-aaaa-%d" % n
+                os.makedirs(os.path.join(self.home, "door"), exist_ok=True)
+                with open(os.path.join(self.home, "door", ref + ".md"), "w") as f:
+                    f.write("From: %s, in #x\n\n> Who runs this?\n" % who)
+                self.assertEqual(bool(door.fit(ref, connections.scope("bot"), words, strict=True)), sent)
 
     def test_one_that_was_given_to_the_owner_stays_there(self):
         ref, d, job = self.begun(type="question", title="Does it round?")

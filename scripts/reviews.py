@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import connections  # noqa: E402
 import decisions  # noqa: E402
 import repos  # noqa: E402
 
@@ -173,7 +174,7 @@ def green(job, head):
 
 @contextlib.contextmanager
 def alone():
-    """One review at a time: the listener and a session of the user may want to post the same one."""
+    """One review at a time: the page server and a session of the user may want to post the same one."""
     with open(os.path.join(board.home(), "reviews.lock"), "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
@@ -223,7 +224,7 @@ def post_now(job_dir, chosen, leave):
         body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(q["text"]), q["decision"]) for q in decided)
     if questions:
         body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
-            "Whoever decides on the product is asked in the team's chat." if decisions.people() else "Whoever decides on the product, please answer here.",
+            "Whoever decides on the product is asked in the team's chat, or can answer here." if connections.leave(job.get("source")) and not job.get("taken_over") else "Whoever decides on the product, please answer here.",
             "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
     if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")

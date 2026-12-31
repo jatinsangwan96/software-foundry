@@ -24,7 +24,8 @@ sys.dont_write_bytecode = True
 import repos  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9]{1,19}")
-TAKEN = ("slack", "gh", "product", "h", "b", "p")   # what other refs begin with
+TAKEN = ("slack", "gh", "product", "h", "b", "p",   # what other refs begin with
+         "list", "posting", "answers", "limits", "pause", "resume")   # what /foundry:connect takes for something else
 REF = re.compile(r"[a-z][a-z0-9-]{2,63}")
 KEYCHAIN = "foundry-door"
 GONE = "?"             # never a name
@@ -181,6 +182,6 @@ def leave(ref):
 
 
 def allowed(ref):
-    """None for a request of the user's own or of a chat's listener, which see every repo; else what its connection opens."""
+    """None for a request of the user's own, or one from before 0.25.0 that the Slack listener took, which see every repo; else what its connection opens."""
     name = of(ref)
     return None if name is None else scope(name)

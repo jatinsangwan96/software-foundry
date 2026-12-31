@@ -73,17 +73,15 @@ Plans, mockups and reviews start as they come. Building is what loads a machine,
 
 To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude/foundry/settings.json`. This replaces `max_parts`, which is no longer read.
 
-## Requests from Slack
-
-**From another program.** `/foundry:connect <name>` gives a program on this machine a key, and you choose which repos it opens. With it the program can add requests, to start now or later, ask how things stand, pass on answers, and hear what becomes of them (`references/door.md`). It cannot approve, build, merge or deploy. What it asks for runs in a locked session that can read those repos and its own job, and nothing else on this machine that is foundry's or in your home folder; every other repo is answered as if it did not exist.
-
-`/foundry:listen` connects a Slack bot of your own to the backlog. Tag it on a bug, an issue, a feature, a change or a pull request, write to it directly, or use its "Send to the backlog" shortcut. It works out what is asked and which repo it is for, adds it to the backlog and answers in the thread. You start it from the backlog page, unless you let requests start by themselves.
-
-The bot is an app in your own workspace, made from foundry's template. The listener runs on your machine over one outgoing connection, keeps its tokens in the macOS Keychain, and sorts each message with one small model call that has no tools. Which names and channels belong to a repo is said in that repo's config (`intake`).
+## Requests from elsewhere
 
 **Now or later.** Every request says when it starts. Add one on the backlog page and choose *Start now* or *Keep for later*; `/foundry:new` starts at once and `/foundry:new --later` keeps it. What is to start now begins as soon as there is room, in the background, and stops for you at its plan. **Pause** on the backlog page holds everything that would start by itself. The pages are served from login on (macOS), and that is also what starts, posts and builds: no chat is needed. It uses the sign-ins of `claude` and `gh`, not keys that only a terminal has. After an update of foundry, run `/foundry:board` once, so that the new version takes over. `/foundry:board stop` ends it.
 
-**Starting from the chat** is off until you turn it on with `/foundry:listen auto on`. Then a request from anyone in your own workspace starts as soon as there is room (one at a time and five a day, unless you say otherwise), and goes as far as the plan and mockup of a feature, the report of a bug, or a finished review. The bot reports in the thread, and writes to you directly when a job waits for your answer. Every stop stays yours: nothing said in Slack approves a plan, a merge or a deploy. Reviews wait for your yes too, until `/foundry:listen posting on`: then they are posted under your GitHub account as comments, or as an approval when nothing is open and the checks are green. Ask again in the same thread after new commits, and the next round starts. It answers questions about the code in the thread too, once you turn that on (`/foundry:listen answers on`). When a review or a bug raises something only the product people can decide, it can ask that in the same thread, tag whoever can decide it, and bring the answer back (`/foundry:listen decisions names`). You can also ask it, in a channel, to review all open pull requests there that nobody approved, or to look into all the bugs posted there. With `/foundry:listen watch #channel`, tagging you there on a pull request counts as asking the bot for its review. Such a session is locked: Claude Code's sandbox gives it no network, no key files and nothing to write but its own report, and it cannot push, build or run a project's code. You go on from its report in a session of your own. It does use your Claude usage. Requests from guests and other companies always wait for you.
+**From another program.** `/foundry:connect <name>` gives a program on this machine, such as a chat bot, a key, and you choose which repos it opens. With it the program can add requests, to start now or later, ask how things stand, pass on answers, and hear what becomes of them (`references/door.md`). It cannot approve, build, merge or deploy. What it asks for runs in a locked session that can read those repos and its own job, and nothing else on this machine that is foundry's or in your home folder; every other repo is answered as if it did not exist.
+
+**How far it goes.** Such a request goes as far as the plan and mockup of a feature, the report of a bug, or a finished review, as soon as there is room (one at a time and five a day, unless you say otherwise: `/foundry:connect limits`). Every stop stays yours: nothing said through a program approves a plan, a merge or a deploy. Reviews wait for your yes too, until `/foundry:connect posting on`: then they are posted under your GitHub account as comments, or as an approval when nothing is open and the checks are green. Questions about the code are answered without asking you once you turn that on (`/foundry:connect answers on`). The session is locked: Claude Code's sandbox gives it no network, no key files and nothing to write but its own report, and it cannot push, build or run a project's code. You go on from its report on the job's page. It does use your Claude usage.
+
+**The Slack listener is gone.** Until 0.24.0 foundry had a Slack bot of its own (`/foundry:listen`). A bot is now a program of its own that asks through the door. Before you update from such a version, run `/foundry:listen stop`; if you updated already, `/foundry:board` says how to end the old one. Its tokens stay in your Keychain (service `foundry-slack`) and its files in `~/.claude/foundry/`, until you remove them.
 
 ## Commands
 
@@ -100,6 +98,7 @@ The bot is an app in your own workspace, made from foundry's template. The liste
 | `/foundry:abandon <job>` | Stops a job and runs its retro |
 | `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
 | `/foundry:board` | Opens foundry's local pages at `http://127.0.0.1:48484`: the index (every command, what waits on you, the agents and repos), `/board`, `/backlog` (every open request, its source, and a button to start one or several as parallel jobs) and `/metrics` |
+| `/foundry:connect [name]` | Gives a program on this machine a key and chooses its repos; also `posting`, `answers` and `limits` |
 | `/foundry:metrics` | Collects token, cost and context measurements and opens the metrics page beside the board |
 
 ## What foundry writes where
@@ -134,11 +133,9 @@ scripts/starts.py              starts backlog requests, and remembers which sess
 scripts/connections.py         who holds a key, and which repos it opens
 scripts/door.py                requests and events for programs that hold a key
 scripts/launchd.py             keeps the page server running from login on (macOS)
-scripts/autostart.py           which requests start by themselves, the limits, and what to report
+scripts/autostart.py           which requests start by themselves, the limits, the pause, and notes to you
 scripts/reviews.py             posts a finished review, and begins its next round
 scripts/locked.py              the lock on a session that started by itself
-scripts/listen_slack.py        the Slack listener: hears, fetches and replies
-scripts/intake.py              turns a chat message into backlog lines, for any listener
 scripts/repos.py               where each repo set up for foundry lives
 scripts/metrics.py             collects measurements from the session logs into metrics.json
 ```

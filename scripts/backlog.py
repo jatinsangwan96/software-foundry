@@ -3,7 +3,7 @@
 
   backlog.py add <repo> <text> [--type hotfix|review] [--now | --auto] [--ref REF]
                                  append a request, to start as soon as there is room (--now: the user's
-                                 own word; --auto: from a chat, in a locked session) or to wait; prints its ref and line. With a --ref already
+                                 own word; --auto: from the door, in a locked session) or to wait; prints its ref and line. With a --ref already
                                  in the file, changes nothing and prints the line that has it
   backlog.py list [<repo>] [--auto] [--json]
                                  the open requests, each with its ref, and the taken ones that have
@@ -227,7 +227,7 @@ def set_auto(ref):
 def cmd_add(args):
     pos, opt = options(args, {"--auto", "--now"}, {"--type", "--ref"})
     if len(opt.keys() & {"--auto", "--now"}) == 2:
-        die("--now is the user's own word and --auto a chat's: give one")
+        die("--now is the user's own word and --auto a program's: give one")
     if len(pos) != 2:
         die("add needs a repo and one text (quote it, or pass - to read it from standard input)")
     repo, text = pos

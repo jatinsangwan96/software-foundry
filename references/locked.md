@@ -1,6 +1,6 @@
 # A locked session
 
-A request that came from a chat (`intake/chat.md` § Starting by itself) or through the door (`door.md`) runs in a locked session. It reads and prepares; it changes nothing outside its job folder. Nobody is watching, and nobody can unlock it: the user's yes opens a new, ordinary session. The lock is enforced by Claude Code and the system (`scripts/locked.py`), so what it refuses stays refused: do not look for a way around, do what this page says instead.
+A request that came through the door (`door.md`) runs in a locked session. It reads and prepares; it changes nothing outside its job folder. Nobody is watching, and nobody can unlock it: the user's yes opens a new, ordinary session. The lock is enforced by Claude Code and the system (`scripts/locked.py`), so what it refuses stays refused: do not look for a way around, do what this page says instead.
 
 ## How far each kind goes
 

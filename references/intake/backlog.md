@@ -13,7 +13,7 @@ The queue every request passes through. The file is `~/.claude/foundry/backlog.m
 
 - One request per line: the repo in parentheses (`any`, or none at all, when the plan should decide which repos it needs), the markers, the request in plain words, its ref in braces.
 - `[ ]` is open, `[~]` is taken with no job yet, `[x]` has a job, named after the arrow, or was closed with a reason.
-- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. A request without another marker waits until someone starts it. Two say that it starts by itself, once, as soon as there is room (`scripts/autostart.py`): `[now]` is the user's own word, and runs as an ordinary session; `[auto]` came from a chat, needs the user's leave (chat.md § Starting by itself) and runs locked. Both keep to the same limits, and a pause holds both. Never write `[now]` for anyone but the user.
+- Markers: `[hotfix]` or `[review]` (a pull request to review); neither means a feature. A request without another marker waits until someone starts it. Two say that it starts by itself, once, as soon as there is room (`scripts/autostart.py`): `[now]` is the user's own word, and runs as an ordinary session; `[auto]` came through the door, starts only while the key it came with stands (`door.md` § What starts by itself) and runs locked. Both keep to the same limits, and a pause holds both. Never write `[now]` for anyone but the user.
 - The user may add or edit lines by hand, with no ref. Headings and notes between the lines are theirs.
 
 ## Changing it
@@ -30,4 +30,4 @@ Foundry changes the file only through `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/bac
 | **close** it when it can never start | `backlog.py close <ref> "<why>"` |
 | **abandon**: its job was abandoned | `backlog.py abandon <id>` |
 
-Requests from a chat arrive through `chat.md`. Any other source, such as GitHub Issues, adds its requests here with a `--ref` made from the source's own id. Adding the same ref twice changes nothing, so a repeated delivery is harmless.
+Requests from a chat or another program arrive through the door (`door.md`). Any other source, such as GitHub Issues, adds its requests here with a `--ref` made from the source's own id. Adding the same ref twice changes nothing, so a repeated delivery is harmless.

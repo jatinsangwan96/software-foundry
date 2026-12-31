@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import board  # noqa: E402
+import connections  # noqa: E402
 import decisions  # noqa: E402
 import locked  # noqa: E402
 import repos  # noqa: E402
@@ -267,7 +268,7 @@ def view(jid, live):
     top, _ = header(d)
     out = {"id": jid, "code": board.code(job), "name": board.name(job), "plan_brief": brief(d, "plan", "spec.md"), "stop": stop, "buttons": buttons(stop, job), "print": now, "facts": top, "later": later(d, job), "wait": job.get("wait"),
            "history": job.get("history") or [], "interventions": job.get("interventions") or [], "created": job.get("created"),
-           "source": "chat" if str(job.get("source") or "").startswith("slack-") else "", "pr": (job.get("pr") or {}).get("url") if isinstance(job.get("pr"), dict) else None,
+           "source": "chat" if str(job.get("source") or "").startswith("slack-") or connections.of(job.get("source")) else "", "pr": (job.get("pr") or {}).get("url") if isinstance(job.get("pr"), dict) else None,
            "branch": job.get("branch"), "asks": repos.read(file(jid, "-asks")).get("asks") or [], "state": state(a, job, live), "open": in_the_way(job, live)[1] if stop else "",
            "files": times(d)}
     out["brief"], out["questions"], out["unknowns"] = shown(d, job, stop)

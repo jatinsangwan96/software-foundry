@@ -1,7 +1,7 @@
 ---
 name: connect
-description: Give a program on this machine a key to ask foundry for work, and choose which repos it opens; list the keys, change their repos or withdraw one.
-argument-hint: "[name | list | <name> off]"
+description: Give a program on this machine, such as a chat bot, a key to ask foundry for work, and choose which repos it opens; list the keys, change or withdraw one, and set what goes out without asking and how much starts by itself.
+argument-hint: "[name | list | <name> off | posting on|off | answers on|off | limits <at once> <a day>]"
 disable-model-invocation: true
 ---
 
@@ -11,6 +11,9 @@ Arguments: $ARGUMENTS. The script is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/door
 
 - **Nothing, or `list`:** run `door.py list` and show it. With nothing connected, say what a connection is for in two sentences and ask for a name.
 - **`<name> off`:** say what stops (nothing more is taken from it; what it asked for and has not finished opens no repo any more), ask once with AskUserQuestion, then `door.py disconnect <name>`.
+- **`posting on` or `posting off`:** run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/reviews.py posting on` (or `off`) and show what it says. Before `on`, say what it means, and go on when they agree: every review foundry finishes, asked for through a program or here, is posted under their GitHub account without them reading it first, approvals included.
+- **`answers on` or `answers off`:** run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/autostart.py answers on` (or `off`) and show what it says. Before `on`, say what it means, and go on when they agree: a question someone asks through a program is answered there, from the code, without them reading the answer first.
+- **`limits`:** `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/autostart.py status` shows them. To change them: `autostart.py limits --at-once <n> --a-day <n>`, either or both. They hold for everything that starts by itself, the user's own requests too, and it runs on the user's Claude usage.
 - **`<name>`:**
   1. `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/repos.py list` gives the repos. Show them as a numbered list, with those the connection opens now marked, and ask in the chat which ones it may open: the user answers with numbers or names. Never suggest all of them, and never add one the user did not name. Say what it means: whoever can write to that program can have these repos read by Claude and told about, in the program's chats too.
   2. Show the final list once more and ask with AskUserQuestion: **Open these <n> repos** / **Change the list**.

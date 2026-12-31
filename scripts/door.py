@@ -14,6 +14,7 @@ Whatever a key does not open is answered as if it did not exist.
 import base64
 import contextlib
 import fcntl
+import getpass
 import glob
 import hashlib
 import json
@@ -35,6 +36,7 @@ import decisions  # noqa: E402
 import locked  # noqa: E402
 import repos  # noqa: E402
 import reviews  # noqa: E402
+import sessions as claude_sessions  # noqa: E402
 import starts  # noqa: E402
 from sessions import running  # noqa: E402
 
@@ -504,18 +506,30 @@ def events(name, after, most=200):
 about_owner = {"at": 0, "words": set()}
 
 
+def owner():
+    """Words that tell who runs this. Claude Code gives them to every session, so one may repeat them."""
+    said = [getpass.getuser(), os.path.basename(os.path.expanduser("~"))]
+    for command in (["id", "-F"], [claude_sessions.claude(), "auth", "status"]):
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, env=claude_sessions.clean_env()).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        said += re.findall(r"[\w.+-]+@[\w.-]+", out) if "auth" in command else [out]
+    return {w for s in said for w in re.findall(r"[^\W_]{3,}", s.lower())} - {"com", "org", "net", "gmail", "mail", "the", "dev", "admin", "root", "user"}
+
+
 def private(words, written):
     """Whether a text says something about the owner that nobody wrote in the request. Who that is, is looked up once an hour."""
-    import intake
     if time.time() - about_owner["at"] > 3600:
-        about_owner.update(words=intake.owner(), at=time.time())
+        about_owner.update(words=owner(), at=time.time())
     each = lambda t: set(re.findall(r"[^\W_]+", t.lower()))
     return bool(about_owner["words"] & each(words) - each(written)) or any(a.lower() not in written.lower() for a in re.findall(r"\S+@\S+", words))
 
 
-def fit(ref, only, words):
+def fit(ref, only, words, strict=False):
     """A text for the chat, or "" when it holds what looks like a key, or tells of the owner or of a repo the key does not
-    open and nobody wrote that in the request."""
+    open and nobody wrote that in the request. strict, for what goes out unread: only what people wrote counts as written,
+    not who and where foundry noted beside it, and an address on GitHub is looked at too."""
     if not words:
         return ""
     try:
@@ -524,7 +538,8 @@ def fit(ref, only, words):
     except OSError:
         written = ""
     names = locked.not_for(only, plain=False)
-    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), " ".join([written] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
+    by_people = "\n".join(x[2:] for x in written.split("\n") if x.startswith("> ")) if strict else written
+    if reviews.SECRET.search(words) or private(words if strict else re.sub(r"https://github\.com/\S+", "", words), " ".join([by_people] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
         return ""
     return words
 
@@ -564,8 +579,7 @@ def happened(ref, only, told, d, job, entry, live):
     elif job.get("waiting_on") == "you" and done:
         kind = board.kind(job)
         if kind == "question" and status_ == "plan" and own and autostart.stop(job) not in told and may_answer(entry):  # never one the owner was given to weigh
-            said, why = autostart.answer(job, ref)
-            said = fit(ref, only, said or "")
+            said = fit(ref, only, autostart.answer(job), strict=True)
             if said:
                 add_("answer", "finished", what="answer", text=said)
                 return out
