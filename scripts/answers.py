@@ -257,6 +257,9 @@ def in_the_way(job, live):
     if not a:  # a locked session's commands are carried out for it, and may not say whose they are
         entry = repos.read(home("sessions.json")).get(job.get("source"))
         a = claude_sessions.find(entry.get("session"), live) if isinstance(entry, dict) and entry.get("auto") else None
+    if not a:  # one that foundry started for it by itself, such as follow.py: none starts another beside it
+        s = job.get("session") if isinstance(job.get("session"), dict) else {}
+        a = claude_sessions.find(s.get("session"), live) if s.get("session") != (saved(job["id"]) or {}).get("session") else None  # that of an answer is weighed by state()
     if not a or a.get("state") in ("done", "failed", "stopped"):
         return None, ""
     if a.get("kind") == "background":
@@ -454,6 +457,8 @@ def begin(d, job, a):
         os.makedirs(at, exist_ok=True)
         if a["button"] == "do":
             add(os.path.join(at, "human-review.md"), a["id"], "\n\n## What the user decided about them (%s, answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
+        elif os.path.exists(os.path.join(at, "human-review.md")):  # the next round is about something else
+            os.replace(os.path.join(at, "human-review.md"), os.path.join(at, "left-to-you.md"))
         os.replace(os.path.join(d, "brief-comments.json"), os.path.join(at, "brief-comments.json"))
         reviews.say(d, *(["waiting_on=null", "wait=Making the changes your teammate asked for"] if a["button"] == "do" else ["waiting_on=other", "wait=You answer the comments on #%s yourself" % (job.get("pr") or {}).get("number")]))
     elif a["button"] == "change" and a["stop"] == "review":

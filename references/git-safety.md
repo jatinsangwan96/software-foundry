@@ -3,11 +3,11 @@
 These are not negotiable. Each line comes from a real failure.
 
 ## Merging
-- A merge needs all three: (1) an approving review from another developer **submitted after the last commit's timestamp**, (2) green required checks, (3) the user's explicit yes at the merge stop. This holds even when the platform would allow more, for example an unprotected branch.
+- A merge needs all three: (1) an approving review from another developer **of the last commit**, (2) green required checks, (3) the user's explicit yes at the merge stop. This holds even when the platform would allow more, for example an unprotected branch.
 - Foundry never approves its own PR and never asks the PR author to approve their own PR. On someone else's PR, a review job posts an approval only when the user picks it, or when the user turned posting on and the PR's own checks are green (review-jobs.md § Posting).
 - Check approval freshness:
-  `gh pr view <n> --json reviews,commits --jq '{last: .commits[-1].committedDate, approvals: [.reviews[] | select(.state=="APPROVED") | .submittedAt]}'`
-  At least one approval must have a timestamp later than `last`.
+  `gh pr view <n> --json headRefOid,reviews --jq '{head: .headRefOid, approvals: [.reviews[] | select(.state=="APPROVED") | {who: .author.login, of: .commit.oid}]}'`
+  At least one approval must be `of` the `head`. Dates do not tell: a commit can be made long before it is pushed, and approved code be older than it looks.
 - Merge through `gh pr merge <n> --<method>` and never switch a local branch to do it. `gh pr merge` can fail locally when the base branch is checked out in another worktree. In that case use `gh api -X PUT repos/{o}/{r}/pulls/<n>/merge -f merge_method=<method>`.
 - Read the merge methods the repo allows before handover (decision point 9). If merge commits are off, a release dev → main is squashed and the back-merge main → dev is **required**. The release PR body says why.
 

@@ -58,8 +58,10 @@ def change(name):
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = home(name + ".json")
         data = repos.read(path)
-        if not data and os.path.exists(path) and open(path, encoding="utf-8").read().strip() not in ("", "{}"):
-            sys.exit("autostart.py: cannot read " + path)
+        if not data and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                if f.read().strip() not in ("", "{}"):
+                    sys.exit("autostart.py: cannot read " + path)
         yield data
         fd, tmp = tempfile.mkstemp(dir=home(), prefix=".tmp-", suffix=".json")
         with os.fdopen(fd, "w", encoding="utf-8") as f:

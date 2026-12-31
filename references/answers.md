@@ -51,7 +51,7 @@ People may have written more in the chat (`said-later.md`, `held/`). The user sa
 
 **`draft`**: drive.md § escalated, Open as draft PR anyway.
 
-**`do`** at the comments of a teammate: the script has written what the user decided below the comments in `round-N+1/human-review.md`. Log `human-review`, reset `rework_rounds`, and go to **build** for the minor points and what the user decided; then drive.md § pr, later entries, 4.
+**`do`** at the comments of a teammate: the script has written what the user decided below the comments in `round-N+1/human-review.md`. Log `human-review`, increment `round`, reset `rework_rounds`, and go to **build** for the minor points and what the user decided; then drive.md § pr, later entries, 4.
 
 **`leave`** at the same stop: nothing is left to do. The user answers the comments themselves.
 

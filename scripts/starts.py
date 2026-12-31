@@ -73,7 +73,7 @@ class Sessions:
     @staticmethod
     def before(s):
         old = [t for t in (s or {}).get("times") or [] if t > time.time() - 24 * 3600]
-        return old + ([s["at"]] if s and s.get("auto") and s.get("session") is not None else [])
+        return old + ([s["at"]] if s and (s.get("auto") or s.get("now")) and s.get("session") is not None else [])
 
     def put(self, ref, session=None, error=None, auto=False, round_=None, now=False):
         with self.change() as data:
