@@ -4,7 +4,7 @@
 A change can depend on something no code settles: what users should be able to do. Such a point is easily lost once a
 pull request is merged. The approver of a review and the writer of a bug report put it down apart (decision.md or spec.md
 § Product questions). It is kept in the job's product.json. door.py tells whoever asked for the job, which asks the
-people and passes on what they decided; the user can decide it too, on the job's page. Once every question of a review is
+people and passes on what they decided; the user can decide it too: for a bug on the job's page, for a review with reviews.py decided. Once every question of a review is
 settled, its next round starts and the decisions go into the review; for a bug the user hears it, since the job waits for
 them. It has no command of its own.
 
@@ -123,7 +123,7 @@ def collect(_=None):
 
 
 def decide(job_dir, number, text, by="owner"):
-    """What was decided: told through the door, on the job's page, on the pull request, or in a meeting."""
+    """What was decided: told through the door, on a bug's page, on the pull request, or in a meeting."""
     job = repos.read(os.path.join(job_dir, "job.json"))
     if bug(job):  # perhaps nobody has read the report yet
         note_down(job_dir, job.get("round") or 1, fresh(job_dir))

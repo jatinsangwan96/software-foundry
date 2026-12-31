@@ -523,6 +523,15 @@ class Events(Doors):
         self.set(d, "status=plan", "waiting_on=you", by="foundry")  # as if closing it had failed
         self.assertEqual((self.heard(3), self.read(d)["status"]), ([], "done"))
 
+    def test_an_answer_that_names_the_owner_stays_with_them(self):
+        for n, (who, words, sent) in enumerate((("Jane Doe", "Jane Doe runs this.", False), ("Alice", "See https://github.com/janedoe/diary/x", False), ("Alice", "See https://github.com/o/my-app/pull/7", True))):
+            with self.subTest(words), mock.patch.dict(door.about_owner, at=time.time(), words={"jane", "doe", "janedoe"}):
+                ref = "bot-aaaa-%d" % n
+                os.makedirs(os.path.join(self.home, "door"), exist_ok=True)
+                with open(os.path.join(self.home, "door", ref + ".md"), "w") as f:
+                    f.write("From: %s, in #x\n\n> Who runs this?\n" % who)
+                self.assertEqual(bool(door.fit(ref, connections.scope("bot"), words, strict=True)), sent)
+
     def test_one_that_was_given_to_the_owner_stays_there(self):
         ref, d, job = self.begun(type="question", title="Does it round?")
         self.stop()

@@ -526,9 +526,10 @@ def private(words, written):
     return bool(about_owner["words"] & each(words) - each(written)) or any(a.lower() not in written.lower() for a in re.findall(r"\S+@\S+", words))
 
 
-def fit(ref, only, words):
+def fit(ref, only, words, strict=False):
     """A text for the chat, or "" when it holds what looks like a key, or tells of the owner or of a repo the key does not
-    open and nobody wrote that in the request."""
+    open and nobody wrote that in the request. strict, for what goes out unread: only what people wrote counts as written,
+    not who and where foundry noted beside it, and an address on GitHub is looked at too."""
     if not words:
         return ""
     try:
@@ -537,7 +538,8 @@ def fit(ref, only, words):
     except OSError:
         written = ""
     names = locked.not_for(only, plain=False)
-    if reviews.SECRET.search(words) or private(re.sub(r"https://github\.com/\S+", "", words), " ".join([written] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
+    by_people = "\n".join(x[2:] for x in written.split("\n") if x.startswith("> ")) if strict else written
+    if reviews.SECRET.search(words) or private(words if strict else re.sub(r"https://github\.com/\S+", "", words), " ".join([by_people] + [r + " " + remote for r, (_, remote) in only.items()])) or any(m.group(0).lower() not in written.lower() for m in names.finditer(words)):
         return ""
     return words
 
@@ -577,7 +579,7 @@ def happened(ref, only, told, d, job, entry, live):
     elif job.get("waiting_on") == "you" and done:
         kind = board.kind(job)
         if kind == "question" and status_ == "plan" and own and autostart.stop(job) not in told and may_answer(entry):  # never one the owner was given to weigh
-            said = fit(ref, only, autostart.answer(job))
+            said = fit(ref, only, autostart.answer(job), strict=True)
             if said:
                 add_("answer", "finished", what="answer", text=said)
                 return out

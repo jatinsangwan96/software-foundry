@@ -224,7 +224,7 @@ def post_now(job_dir, chosen, leave):
         body += "\n\n**Decided on the product**\n\n" + "\n".join("- %s %s" % (decisions.first(q["text"]), q["decision"]) for q in decided)
     if questions:
         body += "\n\n**Product questions**\n\nThe code cannot settle these. %s\n\n%s" % (
-            "Whoever decides on the product is asked in the team's chat." if connections.leave(job.get("source")) else "Whoever decides on the product, please answer here.",
+            "Whoever decides on the product is asked in the team's chat, or can answer here." if connections.leave(job.get("source")) and not job.get("taken_over") else "Whoever decides on the product, please answer here.",
             "\n".join("%d. %s" % (k, decisions.first(q)) for k, q in enumerate(questions, 1)))
     if SECRET.search("\n".join(questions) + body + "\n" + "\n".join(t for _, _, t in here)):
         raise Held("its text holds what looks like a key or a password")

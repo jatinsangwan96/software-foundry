@@ -196,6 +196,10 @@ def no_room(sessions):
 
 def tick(sessions):
     """Start the next request, if there is one and there is room. Its ref, or None."""
+    for ref in reviews.rounds_due():
+        if connections.of(ref) is None:  # asked for in the chat of a version before 0.25.0
+            note("round-" + ref, "Another look at a review was asked for before foundry was updated, and it does not start by itself any more: /foundry:status %s" % next((board.code(j) for _, j in board.every_job(home()) if j.get("source") == ref), ""))
+            reviews.begun(ref)
     wait, rounds = queued(sessions.get()), [r for r in reviews.rounds_due() if connections.leave(r)]
     if not wait and not rounds:
         return None

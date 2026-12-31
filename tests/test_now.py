@@ -85,7 +85,8 @@ class Now(Case):
     def test_a_round_without_a_key_never_starts_by_itself(self):
         reviews.due("slack-c1-1-1")
         self.assertIsNone(autostart.tick(self.sessions))
-        self.assertEqual(self.launched, [])
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertEqual((self.launched, len(autostart.notes()), reviews.rounds_due()), ([], 1, {}))
 
     def test_the_limits_command(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -147,6 +148,17 @@ class Now(Case):
         self.add("abc1", "now")
         self.add("abc2", "")
         self.assertEqual([(r["auto"], r.get("held")) for r in serve.view(self.sessions)], [(True, "Paused"), (False, None)])
+
+class OldListener(Case):
+    def test_how_to_end_it_is_said_as_long_as_it_is_there(self):
+        at = os.path.join(self.home, "x.plist")
+        with mock.patch.object(serve.launchd, "file", return_value=at), contextlib.redirect_stderr(io.StringIO()) as said:
+            serve.old_listener()
+            self.assertEqual(said.getvalue(), "")
+            open(at, "w").close()
+            serve.old_listener()
+        self.assertIn("launchctl bootout", said.getvalue())
+
 
 class Notes(Case):
     def test_until_read(self):

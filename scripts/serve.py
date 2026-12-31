@@ -528,6 +528,10 @@ def advise(env):
     secret = [n for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if env.get(n)]
     if secret:
         sys.stderr.write("serve.py: %s is set in this terminal only and is not passed on. Sign in with `claude auth login` and `gh auth login`, or what starts by itself may not work.\n" % " and ".join(secret))
+
+
+def old_listener():
+    """How to end the Slack listener of an older version, on the error output, for as long as it is there."""
     if os.path.exists(launchd.file(LISTENER)):
         sys.stderr.write("serve.py: foundry has no Slack listener any more, and the one of an older version still runs. To end it: launchctl bootout %s/%s; rm %s\n" % (launchd.domain(), LISTENER, launchd.file(LISTENER)))
 
@@ -538,6 +542,8 @@ def cmd_start(port):
     now = health(port)
     if now and now.get("version") == VERSION and now.get("home") == backlog.home() and not now.get("read_only"):
         print(url)
+        if kept(port):
+            old_listener()
         return
     if now is not None:
         end(port)
@@ -564,6 +570,7 @@ def cmd_start(port):
             print(url)
             if kept(port):
                 advise(clean_env())
+                old_listener()
             return
         if p and p.poll() is not None:
             break
