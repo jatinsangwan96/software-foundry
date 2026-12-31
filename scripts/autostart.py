@@ -153,7 +153,12 @@ def own_word(sessions, jobs, by_ref, live):
     own = {r: s for r, s in sessions.get().items() if s.get("now")}
     if own and live == {}:  # nothing from the door was going, so nobody asked
         live = sessions.live(ask=True)
-    return own, {r for r, s in own.items() if live is not None and not (r in by_ref and by_ref[r].get("status") in OVER) and at_work(s, by_ref.get(r), jobs, live)}, live
+    ids = {j["id"]: j for j in jobs}
+
+    def following(r, s):  # a session for a pull request (follow.py): at work while it runs, until it builds in a place
+        job = ids.get(r[3:]) or {}
+        return running(s, live) and not starts.waiting((live or {}).get(s.get("session")) or {}) and not (job.get("status") not in ("pr", "merge") and "session" in places.place(job))
+    return own, {r for r, s in own.items() if live is not None and (following(r, s) if r.startswith("pr-") else not (r in by_ref and by_ref[r].get("status") in OVER) and at_work(s, by_ref.get(r), jobs, live))}, live
 
 
 def queued(tried):

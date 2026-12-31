@@ -21,12 +21,13 @@ point, start the next round, locked; merged or closed, the job is done.
 One light query covers all; what was said on a pull request is read only when GitHub says it changed. A start counts only
 once the job has moved: a session that ends without that is started once more, then the user is told. follow.json:
 {<job id>: {"head", "head_at", "read": [what it looked like, when], "wait": [the same, until], "handled", "shown",
-"tries": {<why>: {"n", "round", "at"}}, "red", "settled", "skip"}}.
+"tries": {<why>: {"n", "round", "at"}}, "red", "stop", "settled", "skip"}}.
 """
 import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -51,10 +52,10 @@ TRIES, RED = 2, 3              # sessions for one thing, and for failed checks i
 WHO = "author{login __typename}"
 LIGHT = "state isDraft updatedAt headRefOid baseRefName mergeable commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}}"
 FULL = """state isDraft updatedAt headRefOid baseRefName mergeable author{login}
-commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{__typename ... on CheckRun{conclusion status isRequired(pullRequestNumber:%%d)} ... on StatusContext{state isRequired(pullRequestNumber:%%d)}}}}}}}
+commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name conclusion status startedAt isRequired(pullRequestNumber:%%d) checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt isRequired(pullRequestNumber:%%d)}}}}}}}
 latestOpinionatedReviews(first:60,writersOnly:true){nodes{state submittedAt commit{oid} %s}}
-reviews(last:60){nodes{state submittedAt body url %s}} comments(last:60){nodes{createdAt body url %s}}
-reviewThreads(last:100){nodes{isResolved path line first:comments(first:1){nodes{createdAt body url %s}} last:comments(last:20){nodes{createdAt body url %s}}}}""" % ((WHO,) * 5)
+reviews(last:60){nodes{state submittedAt body url %s}} comments(last:60){nodes{createdAt publishedAt body url %s}}
+reviewThreads(last:100){nodes{isResolved path line first:comments(first:1){nodes{createdAt publishedAt body url %s}} last:comments(last:20){nodes{createdAt publishedAt body url %s}}}}""" % ((WHO,) * 5)
 people, logins = {}, {}        # who may write in a repo, and whose account a repo uses: looked up once an hour
 
 
@@ -148,13 +149,24 @@ def looks(pr):
     return "%s %s %s" % (pr["updatedAt"], (commit(pr).get("statusCheckRollup") or {}).get("state"), pr["mergeable"])
 
 
+def said_at(c):
+    """When a comment could first be read: one of a review is written long before it is sent."""
+    return when(c.get("publishedAt") or c["createdAt"])
+
+
 # ---- what is new ----
 
 def checks(pr):
     """"red", "running" or "green": of the checks the repo requires, or of all when it requires none."""
     all_ = commit(pr).get("statusCheckRollup") or {}
-    runs = nodes(all_, "contexts")
-    runs = [r for r in runs if r.get("isRequired")] or runs
+    if all_.get("state") == "SUCCESS":
+        return "green"
+    if ((all_.get("contexts") or {}).get("totalCount") or 0) > 100:  # not all of them were seen
+        return "red" if all_.get("state") in ("FAILURE", "ERROR") else "running"
+    last = {}
+    for n, r in enumerate(sorted(nodes(all_, "contexts"), key=lambda r: r.get("startedAt") or r.get("createdAt") or "")):  # one that was run again counts as it is now
+        last[r.get("name") or r.get("context") or n, str(r.get("checkSuite"))] = r
+    runs = [r for r in last.values() if r.get("isRequired")] or list(last.values())
     said = [r.get("state") or (r.get("conclusion") if r.get("status") == "COMPLETED" else "PENDING") for r in runs]
     if any(x in ("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED") for x in said):
         return "red"
@@ -176,27 +188,27 @@ def verdicts(job, pr):
 def written(job, pr, after):
     """[(when, who, where, words, address)] of what others who may write said on a pull request after a moment, the oldest first."""
     said = [(when(r["submittedAt"]), by(r), "the whole pull request" + (", asking for changes" if r["state"] == "CHANGES_REQUESTED" else ""), r.get("body") or "", r.get("url")) for r in nodes(pr, "reviews") if r.get("body") or r.get("state") == "CHANGES_REQUESTED"]
-    said += [(when(c["createdAt"]), by(c), "the whole pull request", c["body"], c.get("url")) for c in nodes(pr, "comments")]
-    said += [(when(c["createdAt"]), by(c), "%s:%s" % (t.get("path"), t.get("line") or "?"), c["body"], c.get("url")) for t in nodes(pr, "reviewThreads") if not t.get("isResolved") for c in nodes(t, "last")]
+    said += [(said_at(c), by(c), "the whole pull request", c["body"], c.get("url")) for c in nodes(pr, "comments")]
+    said += [(said_at(c), by(c), "%s:%s" % (t.get("path"), t.get("line") or "?"), c["body"], c.get("url")) for t in nodes(pr, "reviewThreads") if not t.get("isResolved") for c in nodes(t, "last")]
     return sorted(((t, w, *x) for t, w, *x in said if w and t > after and w != me(job) and writes(job, w)), key=lambda x: x[0])
 
 
 def replies(job, pr, since):
     """(when the last was given, 0 when all were only resolved; their words) once every point of the user's last review was answered or resolved, else None."""
     mine, author, out, last = me(job), (pr.get("author") or {}).get("login"), [], 0
-    counts = lambda c: by(c) and by(c) != mine and when(c["createdAt"]) > since and (by(c) == author or writes(job, by(c)))
-    threads = [t for t in nodes(pr, "reviewThreads") if nodes(t, "first") and by(nodes(t, "first")[0]) == mine and when(nodes(t, "first")[0]["createdAt"]) >= since - 300]
+    counts = lambda c: by(c) and by(c) != mine and said_at(c) > since and (by(c) == author or writes(job, by(c)))
+    threads = [t for t in nodes(pr, "reviewThreads") if nodes(t, "first") and by(nodes(t, "first")[0]) == mine and said_at(nodes(t, "first")[0]) >= since - 300]
     for t in threads:
         words = [c for c in nodes(t, "last") if counts(c)]
         if not t.get("isResolved") and (not words or by(nodes(t, "last")[-1]) == mine):
             return None
-        last = max([last] + [when(c["createdAt"]) for c in words])
+        last = max([last] + [said_at(c) for c in words])
         out.append("## %s\n\nThe point:\n%s\n%s%s" % (t.get("path"), quote(nodes(t, "first")[0]["body"]), "".join("\n%s answered:\n%s\n" % (by(c), quote(c["body"])) for c in words), "\nMarked as resolved.\n" if t.get("isResolved") else ""))
     if not threads:
         words = [c for c in nodes(pr, "comments") if by(c) == author and counts(c)]
         if not words:
             return None
-        last, out = max(when(c["createdAt"]) for c in words), ["%s wrote:\n%s\n" % (by(c), quote(c["body"])) for c in words]
+        last, out = max(said_at(c) for c in words), ["%s wrote:\n%s\n" % (by(c), quote(c["body"])) for c in words]
     return last, "\n".join(out)
 
 
@@ -231,12 +243,20 @@ class Look:
                     new = [j for _, j in some if self.needed(j, found.get(j["id"]))]
                     for i in range(0, len(new), READ):
                         self.said.update(ask(new[i:i + READ], FULL))
-                except reviews.Held:  # the next look tries again
+                except reviews.Unreachable:  # the next look tries again
+                    continue
+                except reviews.Held as x:
+                    who = account(some[0][1])
+                    autostart.note("follow-account-" + (who or "active"), "Pull requests of repos that use the GitHub account %s are not followed: %s" % (who or "that gh is on", x))
                     continue
                 with autostart.change("follow") as self.kept:
                     for d, j in some:
-                        with contextlib.suppress(reviews.Held):  # so does it for one of them
+                        try:
                             self.one(d, j, found.get(j["id"]))
+                        except reviews.Held:  # so does it for one of them
+                            pass
+                        except Exception as x:  # what was started for the others must be written down all the same
+                            sys.stderr.write("follow.py: %s: %s\n" % (board.code(j), type(x).__name__))
 
     def one(self, d, job, pr):
         k = self.kept.setdefault(job["id"], {})
@@ -267,7 +287,7 @@ class Look:
         if pr["state"] == "MERGED":
             return self.session(d, job, k, "merged", "#%d was merged on GitHub, going on from there" % n)
         if pr["state"] == "CLOSED":
-            return self.say(d, job, "waiting_on=you", "wait=#%d was closed on GitHub without a merge" % n)
+            return self.stop(d, job, k, "#%d was closed on GitHub without a merge" % n)
         if job.get("status") == "pr" and not job.get("waiting_on") and autostart.quiet(job):
             return self.say(d, job, "waiting_on=you", "wait=It stopped halfway")
         said = self.said.get(job["id"])
@@ -278,10 +298,11 @@ class Look:
         if stand == "green":
             k["red"] = 0
         done = lambda: k.update(read=[now, time.time()])
+        back = lambda wait: self.say(d, job, "waiting_on=other", "wait=" + wait) if job.get("waiting_on") == "you" and job.get("wait") == k.get("stop") else True  # what the user was to look at is over
         later = lambda t: k.update(wait=[now, t])
         if good and not against and stand == "green" and pr["mergeable"] != "UNKNOWN":
             if pr["mergeable"] == "CONFLICTING":
-                moved = self.say(d, job, "status=pr", "waiting_on=you", "wait=Approved, but it conflicts with %s · #%d" % (pr["baseRefName"], n))
+                moved = self.stop(d, job, k, "Approved, but it conflicts with %s · #%d" % (pr["baseRefName"], n))
             else:
                 moved = self.say(d, job, "status=merge", "waiting_on=you", "wait=Approved by %s: merge #%d into %s?%s" % (", ".join(good), n, pr["baseRefName"], " It has comments too." if new else ""))
             return done() if moved else later(time.time() + BUSY)
@@ -300,12 +321,14 @@ class Look:
             return later(time.time() + BUSY)
         if stand == "red":
             if not fixes() or k.get("red", 0) >= RED and "checks" not in k["tries"]:
-                return done() if self.say(d, job, "waiting_on=you", "wait=Its checks fail · #%d" % n) else later(time.time() + BUSY)
+                return done() if self.stop(d, job, k, "Its checks fail · #%d" % n) else later(time.time() + BUSY)
             if self.session(d, job, k, "checks", "Looking at the failed checks of #%d" % n) and k["tries"]["checks"]["n"] == 1:
                 k["red"] = k.get("red", 0) + 1
             return later(time.time() + BUSY)
         if good and not against:  # its checks still run, or GitHub is still working out whether it can be merged
             self.say(d, job, "waiting_on=other", "wait=Approved by %s, its checks still run · #%d" % (", ".join(good), n))
+            return later(time.time() + 60)
+        if not back("Review by another developer · #%d" % n) or stand == "running":
             return later(time.time() + 60)
         done()
 
@@ -321,7 +344,7 @@ class Look:
         said, now = self.said.get(job["id"]), looks(pr)
         if not said:
             return
-        given = max([when(r["submittedAt"]) for r in nodes(said, "reviews") if by(r) == me(job)] or [0])
+        given = max([when(r["submittedAt"]) for r in nodes(said, "reviews") if by(r) == me(job) and r.get("body")] or [0])  # a reply in a thread is a review too, without words of its own
         approved = any(r["state"] == "APPROVED" for r in nodes(said, "latestOpinionatedReviews") if by(r) == me(job))
         heard = None if approved or not given else replies(job, said, given)
         if not heard:
@@ -337,11 +360,12 @@ class Look:
 
     # -- doing it --
 
-    def busy(self, job):
-        """Whether a session of a job is at work, or may be: then nobody else touches it."""
+    def busy(self, job, start=False):
+        """Whether a session of a job is at work, or may be: then nobody else touches it. One that waits for an answer nobody
+        gives is not. start: a window of the user that is open on it holds back a new session, though not what the job says."""
         if self.known == 0:
             self.known = claude_sessions.everyone()
-        if self.known is None or answers.in_the_way(job, self.known)[0]:
+        if self.known is None or answers.in_the_way(job, self.known)[1] in (("writing", "open") if start else ("writing",)):
             return True
         for s in (job.get("session"), self.sessions.get().get(job.get("source")), self.sessions.get().get("pr-" + job["id"])):
             if isinstance(s, dict) and s.get("at") and not s.get("error") and claude_sessions.running({"session": s.get("session") or "", "at": s["at"]}, self.known) and not starts.waiting(claude_sessions.find(s.get("session"), self.known) or {}):
@@ -357,16 +381,21 @@ class Look:
         reviews.say(d, *changes)
         return True
 
+    def stop(self, d, job, k, wait):
+        """Something the user must look at. Kept, so that it goes when its reason does."""
+        k["stop"] = wait
+        return self.say(d, job, "status=pr", "waiting_on=you", "wait=" + wait)
+
     def may(self, d, job, k, why):
         """Whether something may be started for a job now. What was started before and moved nothing is tried once more, then it is the user's."""
         t = k["tries"].get(why)
-        if t and (t.get("over") or (job.get("round") or 0) > t["round"]) or self.busy(job):
+        if t and (t.get("over") or (job.get("round") or 0) > t["round"] or time.time() - t["at"] < BUSY) or self.busy(job, start=True):
             return False
         if t and t["n"] >= TRIES:
             t["over"] = True
             autostart.note("follow-%s-%s" % (job["id"], why.replace(":", "-")), "Something is new on the pull request of %s %s, and foundry could not deal with it: /foundry:status %s\n%s" % (board.code(job), board.name(job), board.code(job), job["pr"].get("url") or ""))
             if job.get("type") != "review":
-                reviews.say(d, "waiting_on=you", "wait=Something is new on #%s" % number(job))
+                self.stop(d, job, k, "Something is new on #%s" % number(job))
             return False
         return not self.started and not autostart.paused() and not autostart.no_room(self.sessions)[0]
 
@@ -377,10 +406,16 @@ class Look:
     def session(self, d, job, k, why, wait):
         """Start an ordinary session of the user for a pull request of theirs. Whether it was started."""
         ref = "pr-" + job["id"]
-        if not self.may(d, job, k, why) or not self.sessions.claim(ref, now=True):  # it counts for the limits as any other
+        if not self.may(d, job, k, why):
+            return False
+        for s in {(x or {}).get("session") for x in (job.get("session"), self.sessions.get().get(ref)) if isinstance(x, dict) or x is None} - {None, ""}:
+            old = claude_sessions.find(s, self.known)
+            if old and starts.waiting(old):  # it stands at a question nobody answers
+                claude_sessions.stop(old.get("id") or s)
+        if not self.sessions.claim(ref, now=True, over_waiting=True):  # it counts for the limits as any other
             return False
         self.begun(job, k, why)
-        reviews.say(d, "waiting_on=other", "wait=" + wait)  # at a stop its session would leave everything to the user (answers.md)
+        reviews.say(d, "status=pr", "waiting_on=other", "wait=" + wait)  # at a stop its session would leave everything to the user (answers.md)
         path = os.path.expanduser(job.get("repo_path") or "")
         error, sid = claude_sessions.launch("/foundry:status " + board.code(job), path if os.path.isdir(path) else board.home(), claude_sessions.ASKS_NOTHING)
         self.sessions.put(ref, sid, error, now=True)
@@ -390,15 +425,15 @@ class Look:
 
     def round(self, d, job, k, why, words=None):
         """Start the next round of a review: locked, whoever asked for it, since it reads what strangers wrote with nobody watching."""
+        at = os.path.join(d, "round-%d" % ((job.get("round") or 1) + 1))
+        if not self.busy(job) and not words and os.path.exists(os.path.join(at, "replies.md")):  # of a try before the author pushed after all
+            os.remove(os.path.join(at, "replies.md"))
         if job.get("source") in reviews.rounds_due() or not self.may(d, job, k, why):
             return
-        at = os.path.join(d, "round-%d" % ((job.get("round") or 1) + 1))
         if words:
             os.makedirs(at, exist_ok=True)
             with open(os.path.join(at, "replies.md"), "w", encoding="utf-8") as f:
                 f.write(words)
-        elif os.path.exists(os.path.join(at, "replies.md")):  # of a try before the author pushed after all
-            os.remove(os.path.join(at, "replies.md"))
         self.begun(job, k, why)
         if connections.leave(job.get("source")):
             reviews.due(job["source"])  # tick() starts it, and whoever asked hears of it
@@ -416,10 +451,26 @@ class Look:
         root = os.path.realpath(os.path.join(board.home(), "worktrees"))
         tree = os.path.realpath(os.path.expanduser(job.get("worktree") or os.path.join(root, os.path.basename(d))))
         if os.path.dirname(tree) == root and os.path.isdir(tree) and job.get("repo_path"):
-            p = subprocess.run(["git", "-C", os.path.expanduser(job["repo_path"]), "worktree", "remove", "--force", tree], capture_output=True, text=True, timeout=60)
-            if p.returncode:
-                autostart.note("follow-%s-tree" % job["id"], "The working copy of %s could not be removed: %s\n%s" % (board.code(job), tree, p.stderr.strip()[-200:]))
-        reviews.say(d, "status=done", "waiting_on=null", "wait=%s on GitHub" % pr["state"].capitalize())
+            self.end_preview(job, tree)
+            try:
+                p = subprocess.run(["git", "-C", os.path.expanduser(job["repo_path"]), "worktree", "remove", "--force", tree], capture_output=True, text=True, timeout=60)
+                why = p.returncode and p.stderr.strip()[-200:]
+            except (OSError, subprocess.TimeoutExpired) as x:
+                why = type(x).__name__
+            if why:
+                autostart.note("follow-%s-tree" % job["id"], "The working copy of %s could not be removed: %s\n%s" % (board.code(job), tree, why))
+        reviews.say(d, "status=done", 'preview={"port": null, "pid": null, "started": null}', "waiting_on=null", "wait=%s on GitHub" % pr["state"].capitalize())
+
+
+    @staticmethod
+    def end_preview(job, tree):
+        """Stop what still runs of a review that was tried out: only what runs in its own working copy."""
+        pid = (job.get("preview") if isinstance(job.get("preview"), dict) else {}).get("pid")
+        if isinstance(pid, int) and pid > 1:
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                at = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=20).stdout
+                if any(os.path.realpath(x[1:]).startswith(tree) for x in at.splitlines() if x.startswith("n")):
+                    os.killpg(os.getpgid(pid), signal.SIGTERM) if os.getpgid(pid) != os.getpgid(0) else os.kill(pid, signal.SIGTERM)
 
 
 def look(sessions):

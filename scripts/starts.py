@@ -59,12 +59,12 @@ class Sessions:
     def get(self):
         return {r: s for r, s in repos.read(self.path).items() if isinstance(s, dict) and isinstance(s.get("at"), (int, float))}
 
-    def claim(self, ref, auto=False, now=False):
+    def claim(self, ref, auto=False, now=False, over_waiting=False):
         """Mark a ref as being started. False when it is already, or its session is still running."""
         live = self.live()
         with self.change() as data:
             s = data.get(ref)
-            stuck = s and s.get("auto") and waiting((live or {}).get(s.get("session")) or {})  # locked, so nobody can answer it: it is done
+            stuck = s and (s.get("auto") or over_waiting) and waiting((live or {}).get(s.get("session")) or {})  # locked, so nobody can answer it: it is done
             if s and not s.get("error") and running(s, live) and not stuck:
                 return False
             data[ref] = {"session": None, "at": time.time(), "error": None, "auto": auto, "times": self.before(s), **({"now": True} if now else {})}

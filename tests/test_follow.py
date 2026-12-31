@@ -77,7 +77,7 @@ class Follow(Case):
     def ready(self):
         """As if the pause between two looks at the same thing were over."""
         path = os.path.join(self.home, "follow.json")
-        board.write_json(path, {i: dict(k, wait=None) for i, k in repos.read(path).items()})
+        board.write_json(path, {i: dict(k, wait=None, tries={w: dict(t, at=0) for w, t in k["tries"].items()}) for i, k in repos.read(path).items()})
 
     def dealt(self):
         """The session read the comments, and dealt with them."""
@@ -97,6 +97,8 @@ class Follow(Case):
         for x in k.values():
             x["head_at"] -= seconds
             x["wait"] = None
+            for t in x["tries"].values():
+                t["at"] = 0
             if x.get("settled"):
                 x["settled"] -= seconds
         board.write_json(path, k)
@@ -249,6 +251,91 @@ class Follow(Case):
         self.look()
         self.assertEqual(self.read(d)["status"], "merge")
 
+    def test_a_session_that_waits_for_nobody_stops_nothing(self):
+        d = self.own()
+        self.pr(comments=LIST(SAY("bob", 600)))
+        self.look()
+        sid = self.read(d)["session"]["session"]
+        self.live[sid]["state"] = "blocked"
+        self.ready()
+        self.look()
+        self.assertEqual((len(self.launched), self.stopped), (2, [sid]))
+        for a in self.live.values():
+            a["state"] = "blocked"
+        self.pr(comments=LIST(SAY("bob", 600)), reviews=LIST(SAY("bob", 60, "", state="APPROVED")))
+        self.look()
+        self.assertEqual(self.read(d)["status"], "merge")
+
+    def test_a_window_of_the_user_holds_back_sessions_alone(self):
+        d = self.own("merge")
+        self.live["mine"] = {"sessionId": "mine", "kind": "interactive", "status": "idle"}
+        self.board("set", d, "waiting_on=you", 'asked_by={"session": "mine"}')
+        self.pr(comments=LIST(SAY("bob", 600)), reviews=LIST(SAY("bob", 60, "", state="CHANGES_REQUESTED")))
+        self.look()
+        self.assertEqual((self.read(d)["status"], self.launched), ("pr", []))
+
+    def test_one_fault_loses_nothing_of_the_others(self):
+        self.own()
+        self.pr(comments=LIST(SAY("bob", 600)))
+        self.theirs()
+        self.pr(8, state="MERGED")
+        with mock.patch.object(follow.Look, "over", side_effect=RuntimeError), mock.patch("sys.stderr"):
+            for _ in range(3):
+                self.look()
+                self.end()
+        self.assertEqual(len(self.launched), 1)
+
+    def test_a_comment_counts_from_when_it_was_sent(self):
+        self.own()
+        self.pr(comments=LIST(SAY("bob", 9999, publishedAt=AT(600))))
+        self.look()
+        self.assertEqual(len(self.launched), 1)
+
+    def test_what_is_over_does_not_wait_for_the_user(self):
+        d = self.own()
+        self.pr(commits=self.commit(3600, "FAILURE"))
+        self.look()
+        self.assertEqual(self.stands(d)[1], "you")
+        self.pr(headRefOid="b")
+        self.look()
+        self.assertEqual(self.stands(d)[1:], ("other", "Review by another developer · #7"))
+        self.pr(state="CLOSED")
+        self.look()
+        self.pr()
+        self.look()
+        self.assertEqual(self.stands(d)[1], "other")
+        self.board("set", d, "waiting_on=you", "wait=Something of the user's own")
+        self.pr()
+        self.look()
+        self.assertEqual(self.stands(d)[1], "you")
+
+    def test_how_checks_stand(self):
+        run = lambda c, need=True, name="a", at=1, s="COMPLETED": {"name": name, "conclusion": c, "status": s, "isRequired": need, "startedAt": "2026-01-01T00:0%d:00Z" % at}
+        say = lambda state, *runs, total=1: follow.checks({"commits": LIST({"commit": {"statusCheckRollup": {"state": state, "contexts": {"totalCount": total, "nodes": list(runs)}}}})})
+        self.assertEqual(follow.checks({"commits": self.commit(1, None)}), "green")
+        self.assertEqual(say("FAILURE", run("CANCELLED", at=1), run("SUCCESS", at=2), run("FAILURE", False, "b")), "green")
+        self.assertEqual(say("FAILURE", run("SUCCESS", at=1), run("CANCELLED", at=2)), "red")
+        self.assertEqual(say("FAILURE", run(None, s="IN_PROGRESS"), run("FAILURE", False, "b")), "running")
+        self.assertEqual([say(x, run("SUCCESS"), total=140) for x in ("SUCCESS", "FAILURE", "PENDING")], ["green", "red", "running"])
+
+    def test_a_required_check_that_fails_after_another(self):
+        d = self.own()
+        run = lambda c, need, s="COMPLETED": {"name": str(need), "conclusion": c, "status": s, "isRequired": need}
+        p = self.pr(commits=self.commit(3600, "FAILURE", run(None, True, "IN_PROGRESS"), run("FAILURE", False)))
+        self.look()
+        p["commits"] = self.commit(3600, "FAILURE", run("FAILURE", True), run("FAILURE", False))  # nothing in a light look tells
+        self.ready()
+        self.look()
+        self.assertEqual(self.stands(d)[1:], ("you", "Its checks fail · #7"))
+
+    def test_a_build_of_one_holds_no_place_of_the_others(self):
+        d = self.own()
+        self.pr(comments=LIST(SAY("bob", 600)))
+        self.look()
+        self.assertIn("at work already", autostart.no_room(self.sessions)[0])
+        self.board("set", d, "status=build", 'place={"session": "%s", "at": 1}' % self.read(d)["session"]["session"])
+        self.assertEqual(autostart.no_room(self.sessions)[0], "")
+
     def test_they_count_for_the_limits(self):
         for n in range(40, 44):
             self.own(n=n)
@@ -378,6 +465,7 @@ class Follow(Case):
         self.pr(8, reviews=LIST(SAY("me", 5000, "x", state="COMMENTED"), SAY("me", 4000, "", state="APPROVED")), reviewThreads=LIST(thread(SAY("bob", 900))))
         self.look()
         self.assertEqual(self.launched, [])  # approved already
+        mine = LIST(SAY("me", 5000, "x", state="COMMENTED"), SAY("me", 4500, "", state="COMMENTED"))  # a reply in a thread is a review without words
         self.pr(8, reviews=mine, reviewThreads=LIST(thread(SAY("bob", 900, "It is closed\n## in b.py")), thread(resolved=True)))
         for _ in range(2):
             self.look()
@@ -456,11 +544,12 @@ class Follow(Case):
 
     def test_what_gh_says_when_a_part_is_missing(self):
         mock.patch.stopall()
-        for errors, ok in (([{"type": "NOT_FOUND"}], True), ([{"type": "NOT_FOUND"}, {"type": "RATE_LIMITED"}], False), ([{"message": "x"}], False), ([], False)):
+        gone = {"type": "NOT_FOUND", "path": ["p0"]}
+        for errors, ok in (([gone], True), ([gone, {"type": "FORBIDDEN", "path": ["p1", "pullRequest", "commits"]}], None), ([gone, {"type": "RATE_LIMITED"}], False), ([{"message": "x"}], False), ([], False)):
             p = subprocess.CompletedProcess([], 1, json.dumps({"data": {"p0": None, "p1": {}}, "errors": errors}), "gh: Could not resolve")
             with mock.patch.object(subprocess, "run", return_value=p):
-                if ok:
-                    self.assertEqual(REAL({}, "graphql", "-f", "query=x")["data"]["p1"], {})
+                if ok is not False:
+                    self.assertEqual(REAL({}, "graphql", "-f", "query=x")["data"], {"p0": None, "p1": {} if ok else None})  # never half of one
                 else:
                     with self.assertRaises(reviews.Unreachable):
                         REAL({}, "graphql", "-f", "query=x")
