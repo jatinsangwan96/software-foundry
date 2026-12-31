@@ -39,7 +39,8 @@ installed at user scope as `foundry@jatinsangwan`.
 | `scripts/autostart.py` | Which requests start by themselves, the limits, the pause, and notes to the user. `[now]` is the user's word: an ordinary session. `[auto]` came through the door: only while its key stands, and always locked. Once each; it never answers a stop. |
 | `scripts/repos.py` | Where each repo set up for foundry lives (`repos.json`), so a job can be started in it. |
 | `scripts/reviews.py` | The one place a review is posted from: it checks the draft against the diff and the PR as it is now, and posts only what is written for the author. Also the next round of a review. |
-| `scripts/decisions.py` | Product questions a review or a bug raised: kept, and brought back once decided. `door.py` tells whoever asked; nothing here asks anyone. |
+| `scripts/decisions.py` | Product questions a review or a bug raised: kept, and brought back once decided. `door.py` tells whoever asked; nothing here asks anyone. A question is asked once: `settled.json` shows a job what others decided or asked, held to its repos and their GitHub owner. |
+| `scripts/proposals.py` | Rules people proposed through the door. Only `/foundry:retro` settles one, on the user's yes, and the script writes it. |
 | `scripts/locked.py` | The lock on sessions nobody started by hand: Claude Code's sandbox settings, and a hook that carries out a few exact read commands outside it. A request from the door is held to its key's repos and its own job. Anything unknown stays in the sandbox. A new command there needs an attack tried against it. |
 | `scripts/metrics.py` | Collects token, cost and context measurements from Claude Code's session logs into `metrics.json`, which `dashboard/metrics.html` shows. Use it to judge any change meant to save tokens. |
 

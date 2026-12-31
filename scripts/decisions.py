@@ -8,8 +8,13 @@ people and passes on what they decided; the user can decide it too: for a bug on
 settled, its next round starts and the decisions go into the review; for a bug the user hears it, since the job waits for
 them. It has no command of its own.
 
+A question is asked once. settled.json, in the folder of each review and bug at work, holds what was decided or asked
+lately in the repos that job may read; the agent names what it meets there under "Asked before", and only a reference that is
+there now is believed. Such a question is kept with "same": it takes over the decision of the first one, whenever that
+comes or changes, and is asked after all when the first one's job is dropped.
+
 product.json: {"questions": [{"id", "round", "text", "at", "asked": {"door", "at"}, "decision", "decided_at", "decided_by",
-"in_review"}], "brought": {"round", "at", "tries"}}. in_review is the round whose review says what was decided. brought is
+"in_review", "same": [job id, question id]}], "brought": {"round", "at", "tries"}}. in_review is the round whose review says what was decided. brought is
 when the next round was asked for, after which one. Files of before 0.25.0 also hold what the Slack listener noted.
 Several threads and commands change the file: only through change().
 """
@@ -26,6 +31,7 @@ import board  # noqa: E402
 import connections  # noqa: E402
 import repos  # noqa: E402
 
+LATELY = 30 * 86400    # how long a question is not asked again
 TRIES, AGAIN = 2, 1800  # how often a next round is asked for, and after how many seconds again when none began
 
 
@@ -57,16 +63,84 @@ def plain(text):
     return re.sub(r"\W+", " ", first(text)).strip().lower()
 
 
-def written(job_dir):
-    """The questions in the review's draft, or in the report of a bug, each with its example, options and suggestion."""
+def listed(job_dir, title):
+    """The numbered points under a heading of the review's draft, or of the report of a bug."""
     review = repos.read(os.path.join(job_dir, "job.json")).get("type") == "review"
     try:
         with open(os.path.join(job_dir, "decision.md" if review else "spec.md"), encoding="utf-8") as f:
-            m = re.search(r"^## Product questions[^\n]*\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S | re.I)
+            m = re.search(r"^## %s[^\n]*\n(.*?)(?=^## |\Z)" % title, f.read(), re.M | re.S | re.I)
     except OSError:
         m = None
     parts = re.split(r"^\d+\.\s+", m.group(1), flags=re.M)[1:] if m else []
     return ["\n".join(x.strip() for x in p.strip().split("\n") if x.strip())[:1500] for p in parts if p.strip() and not re.match(r"\W*(none|nothing|no (product )?questions?|n/?a)?\W*$", first(p), re.I)][:5]
+
+
+def written(job_dir):
+    """The questions to ask, each with its example, options and suggestion. One that is said to be asked before, and was not, is asked."""
+    return (listed(job_dir, "Product questions") + [t for t, q in before(job_dir) if not q])[:5]
+
+
+REF = re.compile(r"[*`]*([A-Za-z]-?0*\d{1,6})\s+Q(\d{1,3})[*`]*\s*:[*`]*\s*(?=\S)")
+
+
+def before(job_dir):
+    """[(the question as it stands here, the one of elsewhere() it is the same as, or None)]"""
+    said, known, out = listed(job_dir, "Asked before"), None, []
+    for t in said:
+        if known is None:
+            known = {q["ref"]: q for q in elsewhere(repos.read(os.path.join(job_dir, "job.json")))}
+        m = REF.match(t)
+        out.append((t[m.end():] if m else t, known.get(ref(m.group(1), m.group(2))) if m else None))
+    return out
+
+
+def ref(code, number):
+    m = re.fullmatch(r"([A-Za-z])-?0*(\d+)", code)
+    return "%s-%d Q%d" % (m.group(1).upper(), int(m.group(2)), int(number)) if m else ""
+
+
+def owner(job):
+    """Whose repo a job is about, on GitHub: what one owner's people decided is not told in another's repo."""
+    return str(job.get("remote") or (connections.origin(job["repo_path"]) if job.get("repo_path") else "")).lower().rpartition("/")[0]
+
+
+def elsewhere(job):
+    """What was decided in the last 30 days, or was asked and is still open, in other jobs of the repos this one may read."""
+    only, whose, out = connections.allowed(job.get("source")), owner(job), []
+    for d, j, data in every() if whose else ():
+        if j["id"] == job.get("id") or not j.get("repo") or only is not None and j["repo"] not in only or owner(j) != whose:
+            continue
+        for q in data["questions"]:
+            if not q.get("same") and (q.get("decision") or q.get("asked")) and (q.get("decided_at") or q.get("at") or 0) > time.time() - LATELY:
+                out.append({"ref": ref(board.code(j), q["id"]), "repo": j["repo"], "question": q["text"], "decision": q.get("decision"), "of": [j["id"], q["id"]]})
+    return out
+
+
+def share():
+    """Put settled.json into the folder of each review and bug that is being worked on."""
+    for d, job in board.every_job(board.home()):
+        if not (job.get("type") == "review" or bug(job)) or job.get("status") in ("done", "abandoned") or job.get("waiting_on"):
+            continue
+        path, now = os.path.join(d, "settled.json"), {"questions": [{k: q[k] for k in ("ref", "repo", "question", "decision")} for q in elsewhere(job)]}
+        if now != repos.read(path) and (now["questions"] or os.path.exists(path)):
+            board.write_json(path, now)
+
+
+def follow():
+    """Give each question that was asked before the decision of the first one, also when that is changed later."""
+    asked = {j["id"]: (j, {q["id"]: q for q in data["questions"]}) for _, j, data in every()}
+    for d, job, data in every():
+        if not any(q.get("same") for q in data["questions"]):
+            continue
+        with change(d) as data:
+            for q in data["questions"]:
+                if q.get("same"):
+                    one = asked.get(q["same"][0], ({}, {}))[1].get(q["same"][1])
+                    if not one and not q.get("decision"):
+                        del q["same"]  # nobody will decide it there, so it is asked here
+                    elif one and one.get("decision") and (not q.get("decision") or q.get("decided_by") == "before") and q.get("decision") != one["decision"]:
+                        data.pop("brought", None)
+                        q.update(decision=one["decision"], decided_at=time.time(), decided_by="before", in_review=None)
 
 
 def fresh(job_dir, n=None):
@@ -74,6 +148,12 @@ def fresh(job_dir, n=None):
     noted it was cut off, and the next one must write the same review."""
     known = {plain(q["text"]) for q in read(job_dir)["questions"] if n is None or q.get("round") != n}
     return [t for t in written(job_dir) if plain(t) not in known]
+
+
+def repeated(job_dir, n=None):
+    """[(text, question of elsewhere())]: those of them that were asked before in another job, in the same way."""
+    known = {plain(q["text"]) for q in read(job_dir)["questions"] if n is None or q.get("round") != n}
+    return [(t, q) for t, q in before(job_dir) if q and plain(t) not in known]
 
 
 def taken(job_dir, n):
@@ -86,8 +166,8 @@ def taken(job_dir, n):
     return [q for q in read(job_dir)["questions"] if q.get("decision") and q.get("in_review") in (None, n) and (q.get("decided_at") or 0) <= drafted]
 
 
-def note_down(job_dir, n, questions, said=()):
-    """The review of round n is posted: keep its questions, and which decisions it says."""
+def note_down(job_dir, n, questions, said=(), again=()):
+    """The review of round n is posted: keep its questions, and which decisions it says. again: those of repeated(), which it says too."""
     with change(job_dir) as data:
         for q in data["questions"]:
             if any(q["id"] == x["id"] and q.get("decision") == x["decision"] for x in said):
@@ -96,6 +176,10 @@ def note_down(job_dir, n, questions, said=()):
         for t in questions:
             if plain(t) not in known:
                 data["questions"].append({"id": len(data["questions"]) + 1, "round": n, "text": t, "at": time.time()})
+        for t, q in again:
+            if plain(t) not in known:
+                data["questions"].append(dict({"id": len(data["questions"]) + 1, "round": n, "text": t, "at": time.time(), "same": q["of"]},
+                                              **({"decision": q["decision"], "decided_at": time.time(), "decided_by": "before", "in_review": n} if q["decision"] else {})))
 
 
 def bug(job):
@@ -117,16 +201,18 @@ def reported(job):
 def collect(_=None):
     """Keep the questions of bug reports that are finished; those of a review are kept when it is posted."""
     for d, job in board.every_job(board.home()):
-        new = fresh(d) if reported(job) else []
-        if new:
-            note_down(d, job.get("round") or 1, new)
+        new, again = (fresh(d), repeated(d)) if reported(job) else ([], [])
+        if new or again:
+            note_down(d, job.get("round") or 1, new, again=again)
+    follow()
+    share()
 
 
 def decide(job_dir, number, text, by="owner"):
     """What was decided: told through the door, on a bug's page, on the pull request, or in a meeting."""
     job = repos.read(os.path.join(job_dir, "job.json"))
     if bug(job):  # perhaps nobody has read the report yet
-        note_down(job_dir, job.get("round") or 1, fresh(job_dir))
+        note_down(job_dir, job.get("round") or 1, fresh(job_dir), again=repeated(job_dir))
     with change(job_dir) as data:
         data.pop("brought", None)
         q = next((q for q in data["questions"] if q["id"] == number), None)

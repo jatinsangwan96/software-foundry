@@ -37,8 +37,9 @@
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
+  proposals.json                 rules that people proposed through the door, and what became of them (scripts/proposals.py)
   repos/<repo>/pending-rules.md  codebase lessons approved after a PR opened; the next job applies them
-  repos/<repo>/pending-lessons.md  lessons proposed by sessions nobody watched (answers.md); /foundry:status offers them
+  repos/<repo>/pending-lessons.md  lessons proposed by sessions nobody watched (answers.md); /foundry:retro offers them
   worktrees/<id>-<slug>/         builder checkout, removed when the job ends
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html
@@ -49,6 +50,7 @@
     round-N/  build.md  verify.md  review-<kind>.md  rework.md  human-review.md  whole.md
               review-post.json   review job: the review as posted, written by scripts/reviews.py
               not-posted.md      review job: a finished review the author overtook with new commits
+    settled.json                 review or bug at work: product questions decided or asked lately for other jobs
     product.json                 review or bug: its product questions, where they were asked, the replies and what was decided,
                                  written by scripts/decisions.py
     decision.md  retro.md  said-later.md   (what people added in the chat once work had started)

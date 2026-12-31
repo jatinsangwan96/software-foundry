@@ -96,6 +96,7 @@ To change it: `{"building": {"places": 4, "large": 6, "load": 3}}` in `~/.claude
 | `/foundry:release` | Releases the integration branch to production in one PR, then merges, tags, back-merges and deploys |
 | `/foundry:backmerge` | Merges production back into the integration branch |
 | `/foundry:abandon <job>` | Stops a job and runs its retro |
+| `/foundry:retro` | Shows the rules people proposed in a chat and the lessons that wait; you say yes or no to each |
 | `/foundry:review <pr…>` | Reviews other developers' PRs in parallel and, after your yes, posts one review per PR |
 | `/foundry:board` | Opens foundry's local pages at `http://127.0.0.1:48484`: the index (every command, what waits on you, the agents and repos), `/board`, `/backlog` (every open request, its source, and a button to start one or several as parallel jobs) and `/metrics` |
 | `/foundry:connect [name]` | Gives a program on this machine a key and chooses its repos; also `posting`, `answers` and `limits` |
@@ -132,6 +133,7 @@ scripts/sessions.py            starts background Claude sessions; used by starts
 scripts/starts.py              starts backlog requests, and remembers which session has which
 scripts/connections.py         who holds a key, and which repos it opens
 scripts/door.py                requests and events for programs that hold a key
+scripts/proposals.py           rules that people proposed through the door, until you weighed them
 scripts/launchd.py             keeps the page server running from login on (macOS)
 scripts/autostart.py           which requests start by themselves, the limits, the pause, and notes to you
 scripts/reviews.py             posts a finished review, and begins its next round

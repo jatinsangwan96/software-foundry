@@ -70,7 +70,7 @@ When what should happen instead is for whoever decides on the product to say, an
    Suggestion: <A or B, and why>
 ```
 
-Write the proposed fix for the answer you suggest, and say so. When the job folder has a `product.json`, work from its decisions and never ask again what it holds.
+Write the proposed fix for the answer you suggest, and say so. When the job folder has a `product.json`, work from its decisions and never ask again what it holds. The same goes for `settled.json`, which holds what was decided or asked lately for other changes of the same people: when your question is the same choice for the user, so that its answer settles yours completely, leave it out of `## Product questions` and name it under `## Asked before` as `1. <its ref, such as R-42 Q2>: <your question, in one plain sentence>`. Follow its decision; while that is null, write the fix for the answer you suggest.
 
 When no cause is found, say what was ruled out and what is needed to go on, and put it in Unknowns.
 
