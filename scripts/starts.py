@@ -33,7 +33,7 @@ STARTING = "It is already starting."
 
 class Sessions:
     """~/.claude/foundry/sessions.json, {ref: {session, at, error, auto, times}}, read and written under one lock,
-    because the page server and a listener both use it. auto says it came from a chat and is locked, now that it started by itself on the user's word; times is when it
+    because the page server and the user's sessions both use it. auto says it came through the door and is locked, now that it started by itself on the user's word; times is when it
     started by itself before, for a review that has more than one round."""
 
     def __init__(self):

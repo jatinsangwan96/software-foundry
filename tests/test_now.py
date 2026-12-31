@@ -1,4 +1,6 @@
 """What starts by itself, and how."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -10,8 +12,10 @@ from unittest import mock
 from base import ROOT, Case
 import autostart
 import backlog
+import connections
 import places
 import repos
+import reviews
 import serve
 import starts
 
@@ -61,34 +65,62 @@ class Now(Case):
         self.add("abc1", "")
         self.assertIsNone(autostart.tick(self.sessions))
 
-    def test_a_chats_word_needs_leave_and_is_locked(self):
+    def key(self):
+        """As if every [auto] line had come through the door, with a key that stands."""
+        for n, v in (("leave", True), ("every", {"bot": {}})):
+            p = mock.patch.object(connections, n, return_value=v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_auto_starts_only_with_a_key_and_is_locked(self):
+        self.set(on=True)  # what turned the chat on before 0.25.0 is no leave any more
         self.add("abc1", "auto")
-        self.assertIsNone(autostart.tick(self.sessions))
-        self.set(on=True)
+        self.assertEqual((autostart.tick(self.sessions), autostart.now(self.sessions)), (None, None))
+        self.assertFalse(serve.view(self.sessions)[0]["auto"])
+        self.key()
+        self.assertEqual((serve.view(self.sessions)[0]["auto"], autostart.now(self.sessions)["queued"]), (True, 1))
         self.assertEqual(autostart.tick(self.sessions), "abc1")
         self.assertIn("--settings", self.launched[0][2])
+
+    def test_a_round_without_a_key_never_starts_by_itself(self):
+        reviews.due("slack-c1-1-1")
+        self.assertIsNone(autostart.tick(self.sessions))
+        self.assertEqual(self.launched, [])
+
+    def test_the_limits_command(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            autostart.main(["", "limits", "--at-once", "3"])
+        self.assertIn("limits: 3 at work at a time, 5 in 24 hours", out.getvalue())
+        self.set(paused=True, at_once=3)
+        with contextlib.redirect_stdout(io.StringIO()):
+            autostart.main(["", "limits", "--a-day", "9"])
+        self.assertEqual((autostart.limits(), autostart.paused()), ({"at_once": 3, "a_day": 9}, True))
+        for bad in (["--at-once", "0"], ["--a-day"], ["--x", "1"]):
+            with self.assertRaises(SystemExit):
+                autostart.main(["", "limits"] + bad)
 
     def test_a_line_with_both_marks_is_locked(self):
         with open(os.path.join(self.home, "backlog.md"), "w") as f:
             f.write("- [ ] (my-app) [now] [auto] x {ref:abc1}\n")
-        self.set(on=True)
+        self.key()
         autostart.tick(self.sessions)
         self.assertIn("--settings", self.launched[0][2])
         with open(os.path.join(self.home, "backlog.md")) as f:
             self.assertNotIn("[now]", f.read())
 
     def test_pause_holds_both(self):
-        self.set(on=True, paused=True)
+        self.key()
+        self.set(paused=True)
         self.add("abc1", "now")
         self.add("abc2", "auto")
         self.assertIsNone(autostart.tick(self.sessions))
         self.assertEqual(autostart.no_room(self.sessions)[0], "Paused")
         autostart.pause(False)
         self.assertEqual(autostart.tick(self.sessions), "abc1")
-        self.assertTrue(autostart.settings())
 
     def test_the_limits_count_both(self):
-        self.set(on=True, at_once=1)
+        self.key()
+        self.set(at_once=1)
         self.add("abc1", "now")
         self.add("abc2", "auto")
         self.add("abc3", "now")
@@ -98,7 +130,7 @@ class Now(Case):
         self.live["abcdef00"]["state"] = "done"
         self.assertEqual(autostart.tick(self.sessions), "abc2")
         self.live["abcdef01"]["state"] = "done"
-        self.set(on=True, a_day=2)
+        self.set(a_day=2)
         self.assertIsNone(autostart.tick(self.sessions))
         self.assertIn("24 hours", autostart.no_room(self.sessions)[0])
 
@@ -116,39 +148,20 @@ class Now(Case):
         self.add("abc2", "")
         self.assertEqual([(r["auto"], r.get("held")) for r in serve.view(self.sessions)], [(True, "Paused"), (False, None)])
 
-    def test_the_owner_hears_of_the_limit_whoever_used_it_up(self):
-        self.set(on=True, a_day=1)
-        self.add("abc1", "now")
-        autostart.tick(self.sessions)
-        self.add("abc2", "auto")
-        said = autostart.news(self.sessions, {"abc2": {}})
-        self.assertEqual([(r, w) for r, _, w, _ in said], [("limit", "owner")])
-        self.assertEqual(autostart.now(self.sessions)["today"], 1)
-
-    def test_nobody_is_told_in_a_chat_about_the_users_own(self):
-        self.add("abc1", "now")
-        self.set(on=True, a_day=1)
-        autostart.tick(self.sessions)
-        self.add("abc2", "now")
-        self.assertEqual(autostart.news(self.sessions, {}), [])
-
-
 class Notes(Case):
     def test_until_read(self):
         autostart.note("n1", "Look at this")
         self.assertEqual([n["text"] for n in autostart.notes()], ["Look at this"])
-        self.assertEqual([t for _, _, who, t in autostart.news(starts.Sessions(), {})], ["Look at this"])
         with open(os.path.join(self.home, "notes.json")) as f:
             self.assertEqual(json.load(f), {"n1": "Look at this"})  # as versions before this one read it
         self.assertTrue(autostart.note_read("n1"))
         self.assertFalse(autostart.note_read("n2"))
-        self.assertEqual((autostart.notes(), autostart.news(starts.Sessions(), {})), ([], []))
+        self.assertEqual(autostart.notes(), [])
 
-    def test_old_ones_are_told_in_the_chat_and_not_shown(self):
+    def test_old_ones_are_not_shown(self):
         with open(os.path.join(self.home, "notes.json"), "w") as f:
             json.dump({"n1": "from before"}, f)
         self.assertEqual(autostart.notes(), [])
-        self.assertEqual(len(autostart.news(starts.Sessions(), {})), 1)
 
 
 class Rounds(Case):
