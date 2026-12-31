@@ -269,10 +269,25 @@ class Follow(Case):
     def test_a_window_of_the_user_holds_back_sessions_alone(self):
         d = self.own("merge")
         self.live["mine"] = {"sessionId": "mine", "kind": "interactive", "status": "idle"}
-        self.board("set", d, "waiting_on=you", 'asked_by={"session": "mine"}')
+        self.board("set", d, "waiting_on=you")
+        self.board("set", d, 'asked_by={"session": "mine"}')
         self.pr(comments=LIST(SAY("bob", 600)), reviews=LIST(SAY("bob", 60, "", state="CHANGES_REQUESTED")))
         self.look()
         self.assertEqual((self.read(d)["status"], self.launched), ("pr", []))
+
+        self.board("set", d, "status=merge", "waiting_on=you")
+        self.board("set", d, 'asked_by={"session": "mine"}')
+        self.pr(state="MERGED")
+        self.look()
+        self.assertEqual((self.stands(d), self.launched), (("merge", "you", "#7 was merged on GitHub"), []))
+
+    def test_an_account_that_is_not_signed_in(self):
+        self.own()
+        with mock.patch.object(reviews, "gh", side_effect=reviews.Held("not signed in")):
+            self.look()
+            autostart.note_read("follow-account-active")
+            self.look()
+        self.assertEqual(autostart.notes(), [])
 
     def test_one_fault_loses_nothing_of_the_others(self):
         self.own()
@@ -416,6 +431,7 @@ class Follow(Case):
             text = f.read()
         self.assertIn("Leave it", text)
         self.assertIn("> Medium", text)
+        self.assertIn("## What the user decided about them\n", text)  # what drive.md § pr looks for
         self.assertIsNone(answers.stop_of(d, self.read(d)))
 
     def test_or_left_to_the_user(self):

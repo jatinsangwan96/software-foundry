@@ -247,7 +247,9 @@ class Look:
                     continue
                 except reviews.Held as x:
                     who = account(some[0][1])
-                    autostart.note("follow-account-" + (who or "active"), "Pull requests of repos that use the GitHub account %s are not followed: %s" % (who or "that gh is on", x))
+                    ref = "follow-account-" + (who or "active")
+                    if (repos.read(os.path.join(board.home(), "notes-seen.json")).get(ref) or {}).get("at", 0) < time.time() - 86400:  # once a day, though it is read
+                        autostart.note(ref, "Pull requests of repos that use the GitHub account %s are not followed: %s" % (who or "that gh is on", x))
                     continue
                 with autostart.change("follow") as self.kept:
                     for d, j in some:
@@ -285,7 +287,9 @@ class Look:
     def own(self, d, job, pr, k):
         n, now, stop = number(job), looks(pr), answers.stop_of(d, job)
         if pr["state"] == "MERGED":
-            return self.session(d, job, k, "merged", "#%d was merged on GitHub, going on from there" % n)
+            if self.session(d, job, k, "merged", "#%d was merged on GitHub, going on from there" % n):
+                return
+            return self.say(d, job, "wait=#%d was merged on GitHub" % n) if job["status"] == "merge" else None
         if pr["state"] == "CLOSED":
             return self.stop(d, job, k, "#%d was closed on GitHub without a merge" % n)
         if job.get("status") == "pr" and not job.get("waiting_on") and autostart.quiet(job):

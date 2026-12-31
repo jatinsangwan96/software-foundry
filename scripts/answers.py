@@ -456,7 +456,7 @@ def begin(d, job, a):
         at = os.path.join(d, "round-%d" % (n + 1))
         os.makedirs(at, exist_ok=True)
         if a["button"] == "do":
-            add(os.path.join(at, "human-review.md"), a["id"], "\n\n## What the user decided about them (%s, answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
+            add(os.path.join(at, "human-review.md"), a["id"], "\n\n## What the user decided about them\n\n(%s, answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
         elif os.path.exists(os.path.join(at, "human-review.md")):  # the next round is about something else
             os.replace(os.path.join(at, "human-review.md"), os.path.join(at, "left-to-you.md"))
         os.replace(os.path.join(d, "brief-comments.json"), os.path.join(at, "brief-comments.json"))
