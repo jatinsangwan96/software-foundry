@@ -26,7 +26,7 @@ installed at user scope as `foundry@jatinsangwan`.
 | `dashboard/` | The pages (index, board, backlog, metrics), served by `scripts/serve.py`. Plain HTML, CSS and JavaScript modules with no build step: `css/base.css` and `js/common.js` are shared, and each page adds one file of each. |
 | `scripts/board.py` | The one writer of `job.json` and `board.json`, run by the orchestrator at every transition. |
 | `scripts/backlog.py` | The one writer of `backlog.md`: every intake adds requests through it, and `/foundry:next` takes them. |
-| `scripts/serve.py` | Serves the pages on localhost, starts jobs from the backlog page, and every 20 seconds makes the round that keeps foundry working with no chat: `round_()` is the only place it is made. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. Answers are taken behind the same checks. A job's mockup is shown without scripts, its other files never as HTML. |
+| `scripts/serve.py` | Serves the pages on localhost, starts jobs from the backlog page, and every 20 seconds makes the round that keeps foundry working with no chat: `round_()` is the only place it is made. Its start action takes refs only, from its own page only (Host, Origin and token checks): keep it that way. Answers are taken behind the same checks, and so is the choice of the repos a key opens: never through the door. A job's mockup is shown without scripts, its other files never as HTML. |
 | `scripts/answers.py` | The user's answer to a waiting job, from its pop-up: what can be answered, whether it is still what the user saw, and the session that carries it out by `references/answers.md`. Only the button gives leave; text from the job is passed on marked as the job's. |
 | `scripts/parts.py` | Creates the parts of a job from its plan, starts their sessions and says what each may do next. Writes through `board.py`. |
 | `scripts/places.py` | Who may build now: the building places, the sizes, the queue. The only way into `build`, for jobs and parts alike; it starts what waited. A locked session must never be able to put its job in that queue. |
@@ -53,7 +53,7 @@ installed at user scope as `foundry@jatinsangwan`.
   `/api/plugin`. When a command gains an option, add its meaning to `OPTIONS` in `js/home.js`.
 - **More than four values is a select.** Use `choice()` from `js/common.js` for every filter or
   picker (the choices of a job's question are radio buttons, each with room for a sentence): it draws buttons for up to four values and foundry's own select beyond that. Repos are
-  always a select. Never a native `<select>`.
+  always a select, but for the ticks of a key on the index, where several are chosen at once. Never a native `<select>`.
 - **Each page has a yard name beside its plain one:** Gate office (index), Job yard (board), Loading
   dock (backlog), Fuel log (metrics). The header and the index show both; the links and addresses use
   the plain one.

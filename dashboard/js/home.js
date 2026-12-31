@@ -58,14 +58,47 @@ $("#noterows").onclick = async e => {
   const r = await fetch("/api/note", {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify({ref: b.dataset.read})}).catch(() => null);
   if (r?.ok) { b.closest(".note").remove(); $("#notes").hidden = !$("#noterows").children.length; } else b.disabled = false;
 };
+/* which repos each key opens: what was ticked or unticked is kept until Save is pressed, and only that is sent */
+const drafts = new Map(), told = new Map(), saving = new Set(), as = k => JSON.stringify([k.id, k.repos, k.closed]);
+let held = null, went = false, saves = 0;
+function keys() {
+  $("#keys").hidden = !held.keys.length;
+  const html = held.keys.map(k => {
+    const all = [...new Set([...held.repos, ...k.repos, ...k.closed])].sort(), can = r => k.repos.includes(r) || held.repos.includes(r), d = drafts.get(k.id) || new Map(), busy = saving.has(k.id), said = told.get(k.id);
+    for (const [r, on] of d) if (!can(r) || on === k.repos.includes(r)) d.delete(r); /* gone, or done elsewhere */
+    return `<fieldset class="key"${busy ? " disabled" : ""}><legend>${esc(k.name)}</legend><div>${all.map(r => `<label><input type="checkbox" id="k-${esc(k.name)}-${esc(r)}" data-key="${esc(k.name)}" data-repo="${esc(r)}"${d.get(r) ?? k.repos.includes(r) ? " checked" : ""}${can(r) ? "" : " disabled"}><span>${esc(r)}${k.closed.includes(r) ? `<small>${can(r) ? "closed: its origin changed since you opened it" : "closed: not set up now"}</small>` : ""}</span></label>`).join("")}</div>
+      <p><button type="button" class="copy" id="ks-${esc(k.name)}" data-save="${esc(k.name)}"${d.size ? "" : " disabled"}>Save</button><span role="status">${esc(busy ? "Saving…" : said?.as === as(k) ? said.text : d.size ? plural(d.size, "change") + " not saved" : `Opens ${plural(k.repos.length, "repo")}`)}</span></p></fieldset>`;
+  }).join("");
+  if ($("#keyrows")._html === html) return;
+  const f = document.activeElement?.id; $("#keyrows").innerHTML = $("#keyrows")._html = html; if (f) document.getElementById(f)?.focus({preventScroll: true});
+}
+const keyed = name => held.keys.find(k => k.name === name);
+$("#keyrows").onchange = e => {
+  const {key, repo} = e.target.dataset, k = keyed(key); if (!k) return;
+  if (!drafts.has(k.id)) drafts.set(k.id, new Map());
+  drafts.get(k.id).set(repo, e.target.checked); told.delete(k.id); keys();
+};
+$("#keyrows").onclick = async e => {
+  const k = keyed(e.target.closest("[data-save]")?.dataset.save); if (!k || saving.has(k.id)) return;
+  const d = [...drafts.get(k.id) || []], pick = on => d.filter(x => x[1] === on).map(x => x[0]);
+  saving.add(k.id); keys();
+  const r = await fetch("/api/key", {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify({name: k.name, id: k.id, add: pick(true), remove: pick(false)})}).catch(() => null), said = await r?.json().catch(() => ({})) || {};
+  saving.delete(k.id); saves++;
+  if (r?.ok) { held.keys = held.keys.map(x => x.id === k.id ? said : x); drafts.delete(k.id); }
+  const now = held.keys.find(x => x.id === k.id);
+  if (now) told.set(k.id, {as: as(now), text: r?.ok ? "Saved. It holds from now on." : said.error || "Foundry’s page server did not answer."});
+  keys(); document.getElementById("ks-" + k.name)?.focus({preventScroll: true});
+};
 let last = "";
 async function tick() {
   if (document.hidden) return;
   const get = u => getJSON(u).catch(() => null);
-  const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos", "/api/notes"].map(get));
+  const before = saves, all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos", "/api/notes", "/api/keys"].map(get));
   $("#off").hidden = !!all[1];
   if (!all[1]) return; /* offline: keep showing what was last known */
   token = all[1].token; delete all[1].token; if (all[4]) delete all[4].token;
+  if (all[5]) { delete all[5].token; if (before === saves && !saving.size) { held = all[5]; keys(); } } /* not what was read before a save */
+  if (!went) { went = true; if (location.hash === "#keys") requestAnimationFrame(() => $("#keys").scrollIntoView()); }
   if (!plugin) load();
   const k = JSON.stringify(all); if (k !== last) { last = k; live(all); notes(all[4]?.notes || []); }
 }

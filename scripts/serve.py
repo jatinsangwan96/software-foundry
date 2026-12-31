@@ -181,6 +181,13 @@ def own_policy(page):
     return OWN % "".join(" 'sha256-%s'" % base64.b64encode(hashlib.sha256(s).digest()).decode() for s in inline)
 
 
+def opened(name):
+    """What a key opens now, and what it was given but does not open: moved, no longer set up, or with another origin."""
+    now = sorted(connections.scope(name))
+    c = connections.every().get(name) or {}
+    return {"name": name, "id": c.get("id"), "repos": now, "closed": sorted(set(c.get("repos") or {}) - set(now))}
+
+
 def handler(port, read_only, hurry=lambda: None):
     token, sessions = secrets.token_urlsafe(24), Sessions()
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
@@ -233,6 +240,8 @@ def handler(port, read_only, hurry=lambda: None):
                 return self.reply(200, autostart.watching(sessions))
             if path == "/api/plugin":
                 return self.reply(200, plugin())
+            if path == "/api/keys":
+                return self.reply(200, {"keys": [opened(n) for n in sorted(connections.every())], "repos": sorted(n for n, p in repos.paths().items() if repos.ready(p)), "token": token})
             if path == "/api/repos":
                 return self.reply(200, [{"name": n, "ready": repos.ready(p)} for n, p in sorted(repos.paths().items())])
             return self.file(path)
@@ -313,8 +322,8 @@ def handler(port, read_only, hurry=lambda: None):
                 return self.reply(403, {"error": "Reload the page and try again."})
             if self.path in ("/api/answer", "/api/ask"):
                 return self.answer(answers.save if self.path == "/api/answer" else answers.ask)
-            if self.path in ("/api/add", "/api/pause", "/api/note"):
-                return self.answer({"/api/add": self.add, "/api/pause": self.pause, "/api/note": self.note}[self.path])
+            if self.path in ("/api/add", "/api/pause", "/api/note", "/api/key"):
+                return self.answer({"/api/add": self.add, "/api/pause": self.pause, "/api/note": self.note, "/api/key": self.key}[self.path])
             if self.path != "/api/start":
                 return self.reply(404, {"error": "not found"})
             if read_only:
@@ -365,6 +374,19 @@ def handler(port, read_only, hurry=lambda: None):
             if not given["on"]:
                 hurry()
             return {"paused": given["on"]}
+
+        def key(self, given):
+            """Open more repos to a key, or fewer: only what the user ticked or unticked is sent. Making and withdrawing a key stays with /foundry:connect."""
+            name, add, remove = given.get("name"), given.get("add"), given.get("remove")
+            if not all(isinstance(x, list) and all(isinstance(r, str) for r in x) for x in (add, remove)) or set(add) & set(remove):
+                raise answers.Refused(400, "The choice could not be read.")
+            try:
+                connections.alter(name if isinstance(name, str) else "", given.get("id"), add, remove)
+            except LookupError:
+                raise answers.Refused(404, "There is no such key any more.")
+            except ValueError as x:
+                raise answers.Refused(400, str(x)[:1].upper() + str(x)[1:] + ".")
+            return opened(name)
 
         def note(self, given):
             if not isinstance(given.get("ref"), str) or not autostart.note_read(given["ref"]):
