@@ -279,7 +279,8 @@ def view(jid, live):
     if stop == "review":
         try:
             verdict, own, body, comments = reviews.draft(d)
-            out["review"] = {"verdict": verdict, "own": own, "body": body, "comments": [{"path": p, "line": n, "text": t} for p, n, t in comments], "questions": decisions.written(d)}
+            out["review"] = {"verdict": verdict, "own": own, "body": body, "comments": [{"path": p, "line": n, "text": t} for p, n, t in comments], "questions": decisions.written(d),
+                             "settled": [{"q": decisions.first(t), "as": decisions.first(q["question"]), "decision": q["decision"]} for t, q in decisions.repeated(d, job.get("round") or 1)]}
         except reviews.Held as x:
             out["review"], out["buttons"] = {"error": str(x)}, ["change", "skip"]
     return out

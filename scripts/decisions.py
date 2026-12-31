@@ -77,7 +77,7 @@ def listed(job_dir, title):
 
 def written(job_dir):
     """The questions to ask, each with its example, options and suggestion. One that is said to be asked before, and was not, is asked."""
-    return (listed(job_dir, "Product questions") + [t for t, q in before(job_dir) if not q])[:5]
+    return listed(job_dir, "Product questions") + [t for t, q in before(job_dir) if not q]
 
 
 REF = re.compile(r"[*`]*([A-Za-z]-?0*\d{1,6})\s+Q(\d{1,3})[*`]*\s*:[*`]*\s*(?=\S)")
@@ -104,15 +104,47 @@ def owner(job):
     return str(job.get("remote") or (connections.origin(job["repo_path"]) if job.get("repo_path") else "")).lower().rpartition("/")[0]
 
 
-def elsewhere(job):
-    """What was decided in the last 30 days, or was asked and is still open, in other jobs of the repos this one may read."""
-    only, whose, out = connections.allowed(job.get("source")), owner(job), []
-    for d, j, data in every() if whose else ():
-        if j["id"] == job.get("id") or not j.get("repo") or only is not None and j["repo"] not in only or owner(j) != whose:
+private = {}   # {owner/name: (when it was looked up, whether it is private on GitHub, None when that is not known)}
+
+
+def is_private(job):
+    import reviews
+    remote = str(job.get("remote") or "").lower()
+    at, said = private.get(remote, (0, None))
+    if time.time() - at > (300 if said is None else 3600):
+        try:
+            said = reviews.gh(job, "repos/" + remote).get("private")
+        except reviews.Held:  # Unreachable is one too
+            said = None
+        private[remote] = (time.time(), said)
+    return said
+
+
+def reaches(one, job):
+    """Whether what was decided in one job may be told in another, whose review goes to GitHub: never out of a private repo into a public one. None: not known now."""
+    if str(one.get("remote")).lower() == str(job.get("remote")).lower() or is_private(job):
+        return True
+    source = is_private(one)
+    return None if source is None or source and is_private(job) is None else not source
+
+
+def elsewhere(job, lately=LATELY, unsure=False):
+    """What was decided lately, or was asked and can still be answered, in other jobs that this one may know of. One that came
+    through the door knows only of what its own connection asked for and the user did not take over."""
+    import door
+    name, only, whose, out = connections.of(job.get("source")), connections.allowed(job.get("source")), owner(job), []
+    for d, j in board.every_job(board.home()) if whose else ():
+        if j["id"] == job.get("id") or not j.get("repo") or not (j.get("type") == "review" or bug(j)) or not os.path.exists(file(d)) or owner(j) != whose:
             continue
-        for q in data["questions"]:
-            if not q.get("same") and (q.get("decision") or q.get("asked")) and (q.get("decided_at") or q.get("at") or 0) > time.time() - LATELY:
-                out.append({"ref": ref(board.code(j), q["id"]), "repo": j["repo"], "question": q["text"], "decision": q.get("decision"), "of": [j["id"], q["id"]]})
+        if name is not None and not (door.sees(name, only, j) and door.written_by_it(name, j)):
+            continue
+        # Nobody answers what no program asked, what a dropped job asked, or what a program without a key asked.
+        alive = j.get("status") != "abandoned" and connections.leave(j.get("source"))
+        found = [q for q in read(d)["questions"] if not q.get("same") and (q.get("decision") or alive and ((q.get("asked") or {}).get("door") or q.get("first")))
+                 and (lately is None or (q.get("decided_at") or q.get("at") or 0) > time.time() - lately)]
+        may = reaches(j, job) if found else False
+        for q in found if may or may is None and unsure else ():
+            out.append({"ref": ref(board.code(j), q["id"]), "repo": j["repo"], "question": q["text"], "decision": q.get("decision"), "decided_at": q.get("decided_at") or 0, "of": [j["id"], q["id"]], "sure": bool(may)})
     return out
 
 
@@ -127,20 +159,27 @@ def share():
 
 
 def follow():
-    """Give each question that was asked before the decision of the first one, also when that is changed later."""
-    asked = {j["id"]: (j, {q["id"]: q for q in data["questions"]}) for _, j, data in every()}
+    """Give each question that was asked before the decision of the first one, also when that is changed later. When this
+    job may not know of the first one any more, or nobody can answer it there, it is asked here: once, however many waited."""
+    instead = {}
     for d, job, data in every():
         if not any(q.get("same") for q in data["questions"]):
             continue
+        seen = {tuple(q["of"]): q for q in elsewhere(job, None, unsure=True)}
         with change(d) as data:
             for q in data["questions"]:
-                if q.get("same"):
-                    one = asked.get(q["same"][0], ({}, {}))[1].get(q["same"][1])
-                    if not one and not q.get("decision"):
-                        del q["same"]  # nobody will decide it there, so it is asked here
-                    elif one and one.get("decision") and (not q.get("decision") or q.get("decided_by") == "before") and q.get("decision") != one["decision"]:
-                        data.pop("brought", None)
-                        q.update(decision=one["decision"], decided_at=time.time(), decided_by="before", in_review=None)
+                key = tuple(q.get("same") or ())
+                one = seen.get(key)
+                if key and not one and not q.get("decision"):
+                    if instead.get(key) in seen:
+                        q["same"] = list(instead[key])
+                    else:
+                        del q["same"]
+                        q["first"] = True
+                        instead.setdefault(key, (job["id"], q["id"]))
+                elif one and one["sure"] and one["decision"] and (not q.get("decision") or q.get("decided_by") == "before") and q.get("decision") != one["decision"]:
+                    data.pop("brought", None)
+                    q.update(decision=one["decision"], decided_at=time.time(), decided_by="before", in_review=None)
 
 
 def fresh(job_dir, n=None):
@@ -151,19 +190,29 @@ def fresh(job_dir, n=None):
 
 
 def repeated(job_dir, n=None):
-    """[(text, question of elsewhere())]: those of them that were asked before in another job, in the same way."""
+    """[(text, question of elsewhere())]: those of them that were asked before in another job, in the same way. A decision
+    that came after the text was written counts as still open: the text does not go by it, and follow() brings it."""
+    at, asks = drafted(job_dir), {plain(t) for t in listed(job_dir, "Product questions")}
     known = {plain(q["text"]) for q in read(job_dir)["questions"] if n is None or q.get("round") != n}
-    return [(t, q) for t, q in before(job_dir) if q and plain(t) not in known]
+    return [(t, dict(q, decision=q["decision"] if q["decided_at"] <= at else None)) for t, q in before(job_dir) if q and plain(t) not in known | asks]
+
+
+def drafted(job_dir):
+    """When the draft of a review was begun, or the report of a bug was written: it does not go by anything later."""
+    job = repos.read(os.path.join(job_dir, "job.json"))
+    try:
+        if job.get("type") == "review":
+            return min(os.path.getmtime(os.path.join(job_dir, "decision.md")), job.get("judged") or float("inf"))
+        return os.path.getmtime(os.path.join(job_dir, "spec.md"))
+    except OSError:
+        return 0
 
 
 def taken(job_dir, n):
     """What was decided and no review before round n says. Only what was decided before the verdict was begun: it does
     not judge by anything later, so that is for the round after it."""
-    try:
-        drafted = min(os.path.getmtime(os.path.join(job_dir, "decision.md")), repos.read(os.path.join(job_dir, "job.json")).get("judged") or float("inf"))
-    except OSError:
-        return []
-    return [q for q in read(job_dir)["questions"] if q.get("decision") and q.get("in_review") in (None, n) and (q.get("decided_at") or 0) <= drafted]
+    at = drafted(job_dir)
+    return [q for q in read(job_dir)["questions"] if q.get("decision") and q.get("in_review") in (None, n) and (q.get("decided_at") or 0) <= at]
 
 
 def note_down(job_dir, n, questions, said=(), again=()):

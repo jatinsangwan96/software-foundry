@@ -470,6 +470,10 @@ class Once(Doors):
 
     def setUp(self):
         super().setUp()
+        self.secret = {"o/my-app": True, "o/my-api": True, "o/hidden": True, "elsewhere/my-api": True}
+        p = mock.patch.object(decisions, "is_private", lambda job: self.secret.get(job.get("remote")))
+        p.start()
+        self.addCleanup(p.stop)
         self.first = self.job("type=review", "repo=my-app", "remote=o/my-app", "source=" + self.source("m1", "my-app"), "round=1", 'pr={"number": 7, "url": "https://github.com/o/my-app/pull/7"}', slug="one")
         self.question(self.first, "What does a crossfade do?\nA: Nothing\nB: It shows", asked={"door": "bot", "at": 1})
         self.set(self.first, "status=posted", "waiting_on=other", "--chip", "1", "id=1", by="foundry")
@@ -495,20 +499,20 @@ class Once(Doors):
         decisions.share()
         return d
 
-    def posted(self, d):
-        """The body of the review as it would be posted."""
+    def posted(self, d, there=()):
+        """The body of the review as it would be posted; None when it was there already."""
         sent = []
 
         def gh(job, *a, body=None):
             if body:
                 sent.append(body["body"])
                 return {"id": 5}
-            return {"login": "me"} if a == ("user",) else []
+            return {"login": "me"} if a == ("user",) else [{"id": 5, "user": {"login": "me"}, "commit_id": "a", "body": b} for b in there]
         self.set(d, "status=post-review", by="foundry")
         now = {"state": "open", "head": {"sha": "a", "repo": {"full_name": "o/x"}}, "base": {"ref": "dev", "repo": {"full_name": "o/x"}}, "user": {"login": "bob"}}
         with mock.patch.object(reviews, "gh", gh), mock.patch.object(reviews, "pull", return_value=now), mock.patch.object(reviews, "shown", return_value=lambda p: set()):
             reviews.post(d)
-        return sent[0]
+        return sent[0] if sent else None
 
     def told(self, *kinds):
         door.tell(self.sessions)
@@ -571,6 +575,93 @@ class Once(Doors):
             data["questions"][0].update(decision="x", decided_at=time.time() - decisions.LATELY - 9)
         self.assertEqual(decisions.elsewhere({"id": "2", "remote": "o/my-api"}), [])
 
+    def test_a_decision_after_the_draft_is_for_the_next_round(self):
+        d = self.second()
+        time.sleep(0.02)
+        decisions.decide(self.first, 1, "It must show", by="door")
+        self.assertNotIn("It must show", self.posted(d))
+        decisions.collect()
+        q, = decisions.read(d)["questions"]
+        self.assertEqual((q["decision"], q["in_review"]), ("It must show", None))
+        decisions.bring()
+        self.assertIn(self.read(d)["source"], reviews.rounds_due())
+
+    def test_one_that_was_cut_off_is_not_posted_twice(self):
+        d = self.second()
+        with mock.patch.object(decisions, "note_down", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.posted(d)
+        with open(os.path.join(d, "round-1", "review-post.json")) as f:
+            there = json.load(f)["body"]
+        decisions.decide(self.first, 1, "Nothing", by="door")
+        os.utime(os.path.join(d, "decision.md"), (time.time() + 5,) * 2)  # so that its body would be another one now
+        self.assertIsNone(self.posted(d, [there]))
+
+    def test_what_the_user_decided_alone_stays_with_them(self):
+        own = self.job("type=review", "repo=my-app", "remote=o/my-app", 'pr={"number": 9}', slug="mine")
+        self.question(own, "Keep it?", decision="No, we lose that customer", decided_at=1 + time.time())
+        self.board("set", self.first, "wait=x")  # taken over
+        d = self.second(asks="R-2 Q1")
+        self.assertFalse(os.path.exists(os.path.join(d, "settled.json")))
+        self.assertEqual(decisions.repeated(d), [])
+
+    def test_a_repo_that_was_taken_away(self):
+        d = self.second()
+        self.posted(d)
+        connections.connect("bot", ["my-api"])
+        decisions.decide(self.first, 1, "Nothing", by="door")
+        decisions.collect()
+        self.assertEqual([(e["event"], e.get("decision")) for e in self.told("question", "decided")], [("question", None)])
+
+    def test_never_from_a_private_repo_into_a_public_one(self):
+        decisions.decide(self.first, 1, "Nothing", by="door")
+        self.secret["o/my-api"] = False
+        self.assertFalse(os.path.exists(os.path.join(self.second(), "settled.json")))
+        self.secret["o/my-app"] = False
+        self.assertTrue(os.path.exists(os.path.join(self.second(), "settled.json")))
+        self.secret["o/my-app"] = None
+        self.assertEqual(len(decisions.elsewhere({"id": "9", "remote": "o/my-api"}, unsure=True)), 1)
+        self.assertEqual(decisions.elsewhere({"id": "9", "remote": "o/my-api"}), [])
+
+    def test_two_that_waited_for_a_dropped_one_ask_once(self):
+        a = self.second()
+        self.posted(a)
+        b = self.job("type=review", "repo=my-api", "remote=o/my-api", "source=" + self.source("m3", "my-api"), "round=1", 'pr={"number": 9, "head": "a", "url": "x"}', files={"decision.md": self.ASK % "R-1 Q1"}, slug="three")
+        self.posted(b)
+        self.board("set", self.first, "status=abandoned")
+        for _ in range(2):
+            decisions.collect()
+            door.tell(self.sessions)
+        self.assertEqual([e["job"] for e in door.events("bot", 0)["events"] if e["event"] == "question"], ["R-2"])
+        decisions.decide(a, 1, "Yes", by="door")
+        decisions.collect()
+        self.assertEqual(decisions.read(b)["questions"][0]["decision"], "Yes")
+
+    def test_changed_and_changed_back(self):
+        d = self.second()
+        self.posted(d)
+        for said in ("A", "B", "A"):
+            decisions.decide(self.first, 1, said, by="door")
+            decisions.collect()
+            heard = [e["decision"] for e in self.told("decided")]
+        self.assertEqual(heard, ["A", "B", "A"])
+
+    def test_a_bug_never_hides_a_late_decision(self):
+        d = self.job("kind=bug", "repo=my-api", "remote=o/my-api", "source=" + self.source("m2", "my-api"), files={"spec.md": "# x\n\n## Asked before\n1. R-1 Q1: Does it fade?\n"}, slug="bug")
+        time.sleep(0.02)
+        decisions.decide(self.first, 1, "It must", by="door")
+        self.set(d, "status=plan", "waiting_on=you")
+        decisions.collect()
+        self.assertIsNone(decisions.read(d)["questions"][0].get("in_review"))
+        decisions.bring()
+        self.assertIn("It must", autostart.notes()[0]["text"])
+
+    def test_the_same_under_both_headings_is_asked(self):
+        d = self.second()
+        with open(os.path.join(d, "decision.md"), "a") as f:
+            f.write("\n## Product questions\n1. Does a crossfade show between joined scenes?\n")
+        self.posted(d)
+        self.assertEqual([q.get("same") for q in decisions.read(d)["questions"]], [None])
+
 
 class Rules(Doors):
     def setUp(self):
@@ -622,6 +713,11 @@ class Rules(Doors):
             proposals.settle(ref, home, "Be short.")
         self.assertEqual([r[2] for r in self.rules()], [True, False, False])
         self.assertEqual((self.file("style.md").count("Be short."), self.file("lessons", "foundry-builder.md").count("Be short.")), (1, 1))
+
+    def test_a_wording_that_cannot_be_handed_over(self):
+        with self.assertRaises(ValueError):
+            proposals.settle(self.ref, "asker", "Never tell password=hunter2hunter2 or sk-ant-api03-abcdefghijklmnopqrstuvwxyz")
+        self.assertEqual((len(proposals.waiting()), self.rules()), (1, []))
 
     def test_a_key_that_is_gone(self):
         connections.disconnect("bot")

@@ -83,13 +83,15 @@ def settle(ref, home=None, rule=""):
         rule = rule.strip()
         if not rule or len(rule) > 2000:
             raise ValueError("give the rule on standard input, in at most 2000 characters")
-        at = place(home)
+        at, said = place(home), door.fit(ref, connections.scope(p["connection"]), rule)
+        if not at and not said:
+            raise ValueError("this wording cannot be handed to the program: it holds a key, something about the user, or a repo it may not see. Word it without that")
         if not at and not connections.leave(ref):
             raise ValueError("the program that passed it on has no key any more; choose another home")
         if at:
             write(*at, rule, p.get("from") or {})
     # Told first: what is cut off here is settled again, and told once.
-    door.say(ref, "rule", "rule", outcome="kept" if home else "dropped", text=door.fit(ref, connections.scope(p["connection"]), rule) if home else "", yours=home == "asker")
+    door.say(ref, "rule", "rule", outcome="kept" if home else "dropped", text=said if home else "", yours=home == "asker")
     with connections.change(connections.home("proposals.json")) as data:
         data[ref].update(state="kept" if home else "dropped", settled=time.time(), **({"home": home, "rule": rule} if home else {}))
     autostart.note_read(ref)

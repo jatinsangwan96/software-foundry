@@ -559,7 +559,7 @@ def happened(ref, only, told, d, job, entry, live):
     for q in decisions.read(d)["questions"] if own and done else []:
         if q.get("same"):  # asked before, for another job: what came of it is told, and nobody is asked twice
             if q.get("decision") and q.get("decided_by") == "before":
-                add_("decided:%s:%s" % (q["id"], hashlib.sha256(q["decision"].encode()).hexdigest()[:8]), "decided", number=q["id"], text=lambda q=q: fit(ref, only, decisions.first(q["text"])),
+                add_("decided:%s:%d" % (q["id"], (q.get("decided_at") or 0) * 1000), "decided", number=q["id"], text=lambda q=q: fit(ref, only, decisions.first(q["text"])),
                      decision=lambda q=q: fit(ref, only, q["decision"]) or fit(ref, only, re.sub(r"\s*\([^()]*\)\W*$", "", q["decision"])), link=lambda q=q: where_asked(name, q["same"][0]), pull_request=pr.get("url"))
             continue
         ready = decisions.reported(job) or q.get("round") in {x.get("n") for x in job.get("rounds") or [] if x.get("id")}
