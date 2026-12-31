@@ -966,8 +966,21 @@ class Http(Doors):
         self.assertEqual([e["event"] for e in self.call("/door/events?after=0")[1]["events"]], ["added"])
 
     def test_the_key_does_not_open_the_page(self):
-        for path in ("/api/start", "/api/answer", "/api/add"):
+        for path in ("/api/start", "/api/answer", "/api/add", "/api/key"):
             self.assertEqual(self.call(path, {})[0], 403)
+
+    def test_the_user_chooses_its_repos_on_the_page(self):
+        code, said = self.call("/api/keys", key=False)
+        self.assertEqual((said["keys"], said["repos"]), ([{"name": "bot", "repos": ["my-api", "my-app"]}], ["hidden", "my-api", "my-app"]))
+        self.assertNotIn(self.key, json.dumps(said))
+        page = {"key": False, "Origin": "http://127.0.0.1:%d" % self.port, "X_Foundry_Token": said["token"]}
+        press = lambda **given: self.call("/api/key", given, **page)
+        self.assertEqual(press(name="bot", repos=["my-api", "hidden"]), (200, {"repos": ["hidden", "my-api"]}))
+        self.assertEqual((set(connections.scope("bot")), connections.who(self.key)), ({"my-api", "hidden"}, "bot"))  # the key stays the same
+        for code, given in ((404, {"name": "other", "repos": ["my-app"]}), (404, {"name": ["bot"], "repos": ["my-app"]}), (400, {"name": "bot", "repos": []}), (400, {"name": "bot", "repos": ["nope"]}), (400, {"name": "bot", "repos": "my-app"}), (400, {"name": "bot", "repos": [1]})):
+            self.assertEqual(press(**given)[0], code, given)
+        self.assertEqual(self.call("/api/key", {"name": "bot", "repos": ["my-app"]}, **dict(page, Origin="https://evil.example"))[0], 403)
+        self.assertEqual(set(connections.scope("bot")), {"my-api", "hidden"})
 
 
 if __name__ == "__main__":

@@ -233,6 +233,8 @@ def handler(port, read_only, hurry=lambda: None):
                 return self.reply(200, autostart.watching(sessions))
             if path == "/api/plugin":
                 return self.reply(200, plugin())
+            if path == "/api/keys":
+                return self.reply(200, {"keys": [{"name": n, "repos": sorted(c["repos"])} for n, c in sorted(connections.every().items())], "repos": sorted(n for n, p in repos.paths().items() if repos.ready(p)), "token": token})
             if path == "/api/repos":
                 return self.reply(200, [{"name": n, "ready": repos.ready(p)} for n, p in sorted(repos.paths().items())])
             return self.file(path)
@@ -313,8 +315,8 @@ def handler(port, read_only, hurry=lambda: None):
                 return self.reply(403, {"error": "Reload the page and try again."})
             if self.path in ("/api/answer", "/api/ask"):
                 return self.answer(answers.save if self.path == "/api/answer" else answers.ask)
-            if self.path in ("/api/add", "/api/pause", "/api/note"):
-                return self.answer({"/api/add": self.add, "/api/pause": self.pause, "/api/note": self.note}[self.path])
+            if self.path in ("/api/add", "/api/pause", "/api/note", "/api/key"):
+                return self.answer({"/api/add": self.add, "/api/pause": self.pause, "/api/note": self.note, "/api/key": self.key}[self.path])
             if self.path != "/api/start":
                 return self.reply(404, {"error": "not found"})
             if read_only:
@@ -365,6 +367,21 @@ def handler(port, read_only, hurry=lambda: None):
             if not given["on"]:
                 hurry()
             return {"paused": given["on"]}
+
+        def key(self, given):
+            """Which repos a key opens. Making and withdrawing one stays with /foundry:connect."""
+            name, wanted = given.get("name"), given.get("repos")
+            if not isinstance(name, str) or name not in connections.every():
+                raise answers.Refused(404, "There is no such key any more.")
+            if not isinstance(wanted, list) or not all(isinstance(r, str) for r in wanted):
+                raise answers.Refused(400, "The choice could not be read.")
+            if not wanted:
+                raise answers.Refused(400, "Leave at least one repo. To take everything away: /foundry:connect %s off" % name)
+            try:
+                connections.connect(name, sorted(set(wanted)))
+            except ValueError as x:
+                raise answers.Refused(400, str(x)[:1].upper() + str(x)[1:] + ".")
+            return {"repos": sorted(set(wanted))}
 
         def note(self, given):
             if not isinstance(given.get("ref"), str) or not autostart.note_read(given["ref"]):

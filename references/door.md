@@ -1,6 +1,6 @@
 # The door
 
-How a program on this machine asks foundry for work and hears what becomes of it. `scripts/door.py` answers, at `http://127.0.0.1:48484/door/`, while foundry's page server runs. The user makes the key with `/foundry:connect <name>`.
+How a program on this machine asks foundry for work and hears what becomes of it. `scripts/door.py` answers, at `http://127.0.0.1:48484/door/`, while foundry's page server runs. The user makes the key with `/foundry:connect <name>`, and can change its repos on foundry's home page.
 
 - **Key:** in the header `Authorization: Bearer <key>`. On macOS it is in the Keychain: `security find-generic-password -s foundry-door -a <name> -w`. A call from a web page is refused.
 - **What it opens:** the repos the user chose. Everything else, a repo, a job, another program's request, is answered with 404 and the same words as for what does not exist. A repo counts only while its checkout has the origin it had when it was chosen.

@@ -58,14 +58,37 @@ $("#noterows").onclick = async e => {
   const r = await fetch("/api/note", {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify({ref: b.dataset.read})}).catch(() => null);
   if (r?.ok) { b.closest(".note").remove(); $("#notes").hidden = !$("#noterows").children.length; } else b.disabled = false;
 };
+/* which repos each key opens: ticks are a draft until Save is pressed */
+const drafts = {}, told = {};
+function keys(d) {
+  $("#keys").hidden = !d.keys.length;
+  const html = d.keys.map(k => {
+    const now = drafts[k.name] || new Set(k.repos), all = [...new Set([...d.repos, ...k.repos])].sort(), n = all.filter(r => now.has(r) !== k.repos.includes(r)).length;
+    return `<fieldset class="key"><legend>${esc(k.name)}</legend><div>${all.map(r => `<label><input type="checkbox" id="k-${esc(k.name)}-${esc(r)}" data-key="${esc(k.name)}" data-repo="${esc(r)}"${now.has(r) ? " checked" : ""}>${esc(r)}</label>`).join("")}</div>
+      <p><button type="button" class="copy" id="ks-${esc(k.name)}" data-save="${esc(k.name)}"${n ? "" : " disabled"}>Save</button><span role="status">${esc(told[k.name] || (n ? plural(n, "change") + " not saved" : `Opens ${plural(k.repos.length, "repo")}`))}</span></p></fieldset>`;
+  }).join("");
+  if ($("#keyrows")._html === html) return;
+  const f = document.activeElement?.id; $("#keyrows").innerHTML = $("#keyrows")._html = html; if (f) document.getElementById(f)?.focus({preventScroll: true});
+}
+let held = null, went = false;
+$("#keyrows").onchange = e => { const {key, repo} = e.target.dataset, k = held.keys.find(k => k.name === key), s = drafts[key] ||= new Set(k.repos); e.target.checked ? s.add(repo) : s.delete(repo); delete told[key]; keys(held); };
+$("#keyrows").onclick = async e => {
+  const name = e.target.closest("[data-save]")?.dataset.save; if (!name) return;
+  e.target.disabled = true;
+  const r = await fetch("/api/key", {method: "POST", headers: {"X-Foundry-Token": token}, body: JSON.stringify({name, repos: [...drafts[name]]})}).catch(() => null), said = await r?.json().catch(() => ({})) || {};
+  if (r?.ok) { held.keys.find(k => k.name === name).repos = said.repos; delete drafts[name]; told[name] = "Saved. It holds from now on."; } else told[name] = said.error || "Foundry’s page server did not answer.";
+  keys(held);
+};
 let last = "";
 async function tick() {
   if (document.hidden) return;
   const get = u => getJSON(u).catch(() => null);
-  const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos", "/api/notes"].map(get));
+  const all = await Promise.all(["/board.json", "/api/backlog", "/api/sessions", "/api/repos", "/api/notes", "/api/keys"].map(get));
   $("#off").hidden = !!all[1];
   if (!all[1]) return; /* offline: keep showing what was last known */
   token = all[1].token; delete all[1].token; if (all[4]) delete all[4].token;
+  if (all[5]) { delete all[5].token; held = all[5]; keys(held); }
+  if (!went) { went = true; if (location.hash === "#keys") requestAnimationFrame(() => $("#keys").scrollIntoView()); }
   if (!plugin) load();
   const k = JSON.stringify(all); if (k !== last) { last = k; live(all); notes(all[4]?.notes || []); }
 }
