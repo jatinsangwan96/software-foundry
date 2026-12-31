@@ -53,7 +53,7 @@ installed at user scope as `foundry@jatinsangwan`.
   `/api/plugin`. When a command gains an option, add its meaning to `OPTIONS` in `js/home.js`.
 - **More than four values is a select.** Use `choice()` from `js/common.js` for every filter or
   picker (the choices of a job's question are radio buttons, each with room for a sentence): it draws buttons for up to four values and foundry's own select beyond that. Repos are
-  always a select. Never a native `<select>`.
+  always a select, but for the ticks of a key on the index, where several are chosen at once. Never a native `<select>`.
 - **Each page has a yard name beside its plain one:** Gate office (index), Job yard (board), Loading
   dock (backlog), Fuel log (metrics). The header and the index show both; the links and addresses use
   the plain one.

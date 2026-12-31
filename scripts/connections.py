@@ -120,17 +120,37 @@ def ident(name):
     return (every().get(name) or {}).get("id")
 
 
+def origins(wanted):
+    """{repo: owner/name} of repos that may be opened, as their checkouts are now. Raises ValueError."""
+    known, out = repos.paths(), {}
+    for r in wanted:
+        if r not in known or not repos.ready(known[r]):
+            raise ValueError("%s is not set up in foundry; run /foundry:init in it" % r)
+        out[r] = origin(known[r])
+        if not out[r]:
+            raise ValueError("%s has no origin on GitHub" % r)
+    return out
+
+
+def alter(name, id, add, remove):
+    """Open more repos to a connection that exists, or fewer. The others stay as they are, also one that is closed because its
+    origin changed: only naming it opens it again. Raises LookupError when the connection is gone, else ValueError."""
+    opens = origins(add)
+    with change(home("connections.json")) as data:
+        old = data.get(name)
+        if not isinstance(old, dict) or not id or old.get("id") != id:
+            raise LookupError(name)
+        left = dict({r: at for r, at in (old.get("repos") or {}).items() if r not in remove}, **opens)
+        if not left:
+            raise ValueError("leave at least one repo; to take everything away: /foundry:connect %s off" % name)
+        data[name] = dict(old, repos=left)
+
+
 def connect(name, wanted, new_key=False):
     """Make a connection, or change its repos. (its key, or None when it kept the old one). Raises ValueError."""
     if not NAME.fullmatch(name) or name in TAKEN:
         raise ValueError("a name is 2 to 20 small letters and digits, and not one of " + ", ".join(TAKEN))
-    known, opens = repos.paths(), {}
-    for r in wanted:
-        if r not in known or not repos.ready(known[r]):
-            raise ValueError("%s is not set up in foundry; run /foundry:init in it" % r)
-        opens[r] = origin(known[r])
-        if not opens[r]:
-            raise ValueError("%s has no origin on GitHub" % r)
+    opens = origins(wanted)
     if not opens:
         raise ValueError("name at least one repo")
     key = None

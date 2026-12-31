@@ -971,16 +971,30 @@ class Http(Doors):
 
     def test_the_user_chooses_its_repos_on_the_page(self):
         code, said = self.call("/api/keys", key=False)
-        self.assertEqual((said["keys"], said["repos"]), ([{"name": "bot", "repos": ["my-api", "my-app"]}], ["hidden", "my-api", "my-app"]))
+        id = connections.ident("bot")
+        self.assertEqual((said["keys"], said["repos"]), ([{"name": "bot", "id": id, "repos": ["my-api", "my-app"], "closed": []}], ["hidden", "my-api", "my-app"]))
         self.assertNotIn(self.key, json.dumps(said))
         page = {"key": False, "Origin": "http://127.0.0.1:%d" % self.port, "X_Foundry_Token": said["token"]}
-        press = lambda **given: self.call("/api/key", given, **page)
-        self.assertEqual(press(name="bot", repos=["my-api", "hidden"]), (200, {"repos": ["hidden", "my-api"]}))
+        press = lambda add=(), remove=(), **more: self.call("/api/key", dict({"name": "bot", "id": id, "add": add, "remove": remove}, **more), **page)
+        self.assertEqual(press(["hidden"], ["my-app"]), (200, {"name": "bot", "id": id, "repos": ["hidden", "my-api"], "closed": []}))
         self.assertEqual((set(connections.scope("bot")), connections.who(self.key)), ({"my-api", "hidden"}, "bot"))  # the key stays the same
-        for code, given in ((404, {"name": "other", "repos": ["my-app"]}), (404, {"name": ["bot"], "repos": ["my-app"]}), (400, {"name": "bot", "repos": []}), (400, {"name": "bot", "repos": ["nope"]}), (400, {"name": "bot", "repos": "my-app"}), (400, {"name": "bot", "repos": [1]})):
+        for code, given in ((404, {"name": "other"}), (404, {"name": ["bot"]}), (404, {"id": "0" * 12}), (404, {"id": None}), (400, {"remove": ["my-api", "hidden"]}), (400, {"add": ["nope"]}), (400, {"add": "my-app"}), (400, {"add": [1]}), (400, {"add": ["my-app"], "remove": ["my-app"]})):
             self.assertEqual(press(**given)[0], code, given)
-        self.assertEqual(self.call("/api/key", {"name": "bot", "repos": ["my-app"]}, **dict(page, Origin="https://evil.example"))[0], 403)
+        self.assertEqual(self.call("/api/key", {"name": "bot", "id": id, "add": ["my-app"], "remove": []}, **dict(page, Origin="https://evil.example"))[0], 403)
         self.assertEqual(set(connections.scope("bot")), {"my-api", "hidden"})
+        connections.disconnect("bot")
+        self.assertEqual((press(["my-app"])[0], connections.every()), (404, {}))  # a withdrawn key does not come back
+
+    def test_saving_opens_only_what_was_ticked(self):
+        said = self.call("/api/keys", key=False)[1]
+        page, id = {"key": False, "Origin": "http://127.0.0.1:%d" % self.port, "X_Foundry_Token": said["token"]}, connections.ident("bot")
+        press = lambda add=(), remove=(): self.call("/api/key", {"name": "bot", "id": id, "add": add, "remove": remove}, **page)[1]
+        subprocess.run(["git", "-C", connections.repos.paths()["my-app"], "remote", "set-url", "origin", "git@github.com:other/secret.git"], check=True)
+        self.assertEqual([(k["repos"], k["closed"]) for k in self.call("/api/keys", key=False)[1]["keys"]], [(["my-api"], ["my-app"])])
+        self.assertEqual((press(["hidden"])["closed"], set(connections.scope("bot"))), (["my-app"], {"my-api", "hidden"}))  # another repo that was saved does not open it
+        self.assertEqual(press(["my-app"])["repos"], ["hidden", "my-api", "my-app"])  # ticking it does
+        connections.connect("bot", ["my-app"])  # changed elsewhere meanwhile
+        self.assertEqual(press(["hidden"])["repos"], ["hidden", "my-app"])
 
 
 if __name__ == "__main__":
