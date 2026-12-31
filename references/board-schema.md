@@ -37,13 +37,14 @@
   ports/<P>                      link naming the <id>-<slug> that holds preview port P (preview.md)
   lessons/<agent>.md             approved agent lessons
   repos/<repo>/plans/            approved plans: <YYYY-MM-DD>-<id>-<slug>.md
+  follow.json                    what was last seen of each open pull request, and what was started for it (scripts/follow.py)
   proposals.json                 rules that people proposed through the door, and what became of them (scripts/proposals.py)
   repos/<repo>/pending-rules.md  codebase lessons approved after a PR opened; the next job applies them
   repos/<repo>/pending-lessons.md  lessons proposed by sessions nobody watched (answers.md); /foundry:retro offers them
   worktrees/<id>-<slug>/         builder checkout, removed when the job ends
   jobs/<id>-<slug>/
     job.json  request.md  research.md  spec.md  design.md  mockup.html
-    brief-plan.json  brief-design.json  brief-decision.json
+    brief-plan.json  brief-design.json  brief-decision.json  brief-comments.json
                                  what the pop-up shows of the plan, the design and the decision, in plain words (§ Briefs)
     pr.md                        review job: the reviewed PR's description, commits and partner PRs
     parts.json  parts/<key>.md   a job with parts: its parts, and each one's spec (parts.md)
@@ -128,7 +129,7 @@ A feature ends at `on-dev`. `/foundry:release` moves it to `live`, and after its
 
 ## Briefs
 
-The user reads a job in its pop-up, not in its files. So who writes a file the user decides on writes a brief beside it, last: `brief-plan.json` (spec-writer, for `spec.md`), `brief-design.json` (designer, for `design.md`), `brief-decision.json` (approver, for `decision.md`).
+The user reads a job in its pop-up, not in its files. So who writes a file the user decides on writes a brief beside it, last: `brief-plan.json` (spec-writer, for `spec.md`), `brief-design.json` (designer, for `design.md`), `brief-decision.json` (approver, for `decision.md`), `brief-comments.json` (the session that weighed a teammate's comments, drive.md § pr).
 
 ```json
 {

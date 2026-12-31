@@ -40,6 +40,7 @@ BUTTONS = {
     "accept": ["approve", "change", "drop"],
     "review": ["post", "change", "skip"],
     "escalated": ["retry", "draft", "drop"],
+    "comments": ["do", "leave"],
     "merge": ["merge", "later"],
     "deploy": ["deploy", "later"],
 }
@@ -100,6 +101,8 @@ def stop_of(d, job):
         return "review" if os.path.isfile(os.path.join(d, "decision.md")) else None
     if review:
         return None
+    if status == "pr":  # what a teammate asked for, weighed: only what the user must settle comes here
+        return "comments" if brief(d, "comments", "brief-comments.json") else None
     return {"escalated": "escalated", "merge": "merge", "deploy-dev": "deploy", "deploy-prod": "deploy"}.get(status)
 
 
@@ -122,7 +125,7 @@ def fingerprint(d, job):
     """What the user saw, in one word: another plan, another round or another decision gives another."""
     h = hashlib.sha256(json.dumps([job.get("id"), job.get("status"), job.get("round"), board.times(job), later(d, job),
                                    [[q.get("id"), q.get("decision")] for q in decisions.read(d)["questions"]]]).encode())
-    names = ["spec.md", "design.md", "mockup.html", "parts.json", "decision.md", "brief-plan.json", "brief-design.json", "brief-decision.json"]
+    names = ["spec.md", "design.md", "mockup.html", "parts.json", "decision.md", "brief-plan.json", "brief-design.json", "brief-decision.json", "brief-comments.json"]
     for f in [os.path.join(d, n) for n in names] + sorted(glob.glob(os.path.join(glob.escape(d), "parts", "*.md"))):
         with contextlib.suppress(OSError), open(f, "rb") as r:
             h.update(os.path.basename(f).encode() + b"\0" + hashlib.sha256(r.read()).digest())
@@ -193,6 +196,9 @@ def shown(d, job, stop):
         m = re.search(r"^## Blocked[^\n]*\n(.*?)(?=^## |\Z)", text(built, 60000), re.M | re.S)
         if m:
             return {"summary": m.group(1).strip()[:3000], "notice": [], "same": [], "risk": "", "questions": []}, [], ""
+    if stop == "comments":
+        b = brief(d, "comments", "brief-comments.json")
+        return b, b["questions"], ""
     if stop in ("review", "escalated"):
         b = brief(d, "decision", "decision.md")
         if not b:
@@ -329,10 +335,10 @@ def check(d, job, stop, given):
         answers.append({"from": q["from"], "number": q.get("number"), "question_by_the_job": q["q"], "choice_by_the_job": None if pick is None else q["options"][pick],
                         "own_words_of_the_user": own or None, "as_suggested": not other})
     own = said(given.get("words"), "Your text")
-    if button == "approve":
+    if button in ("approve", "do"):
         if missing:
             raise Refused(400, "%d question%s still need%s your answer." % (missing, "s" if missing > 1 else "", "" if missing > 1 else "s"))
-        if alters or own:  # the plan was not written for this, so the user sees it once more
+        if button == "approve" and (alters or own):  # the plan was not written for this, so the user sees it once more
             button = "change"
     if button in ("change", "retry") and not own and not alters:
         raise Refused(400, "Say what should change.")
@@ -443,6 +449,13 @@ def begin(d, job, a):
     if a["button"] == "change" and a["stop"] in ("plan", "accept"):
         add(os.path.join(d, "request.md"), a["id"], "\n\n## Changes at plan stop\n\n### %s, from the user, on the page (answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
         reviews.say(d, "status=spec", "waiting_on=null", "wait=Changing the plan as you asked", "--intervene", "plan-change", words(a["words_of_the_user"] or changes(a), 200))
+    elif a["stop"] == "comments":
+        at = os.path.join(d, "round-%d" % (n + 1))
+        os.makedirs(at, exist_ok=True)
+        if a["button"] == "do":
+            add(os.path.join(at, "human-review.md"), a["id"], "\n\n## What the user decided about them (%s, answer %s)\n\n%s\n" % (when, a["id"], changes(a)))
+        os.replace(os.path.join(d, "brief-comments.json"), os.path.join(at, "brief-comments.json"))
+        reviews.say(d, *(["waiting_on=null", "wait=Making the changes your teammate asked for"] if a["button"] == "do" else ["waiting_on=other", "wait=You answer the comments on #%s yourself" % (job.get("pr") or {}).get("number")]))
     elif a["button"] == "change" and a["stop"] == "review":
         at = os.path.join(d, "round-%d" % max(n, 1))
         os.makedirs(at, exist_ok=True)

@@ -21,7 +21,7 @@ export const list = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") +
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 
 /* whether its pop-up can take the answer (answers.py decides; a part's and a whole job's own stops need a session) */
-export const answerable = p => p.waiting_on === "you" && !p.parent && !arr(p.children).length && (p.type === "review" ? p.status === "post-review" : ["plan", "escalated", "merge", "deploy-dev", "deploy-prod"].includes(p.status));
+export const answerable = p => p.waiting_on === "you" && !p.parent && !arr(p.children).length && (p.type === "review" ? p.status === "post-review" : ["plan", "escalated", "merge", "deploy-dev", "deploy-prod"].includes(p.status) || p.status === "pr" && arr(p.files).includes("brief-comments.json"));
 
 /* whole jobs, each with its parts. It stands at the stage of the part that is furthest behind. */
 export function wholeJobs(all) {

@@ -25,7 +25,7 @@ import repos  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9]{1,19}")
 TAKEN = ("slack", "gh", "product", "h", "b", "p",   # what other refs begin with
-         "list", "posting", "answers", "limits", "pause", "resume")   # what /foundry:connect takes for something else
+         "list", "posting", "answers", "following", "fixes", "limits", "pause", "resume")   # what /foundry:connect takes for something else
 REF = re.compile(r"[a-z][a-z0-9-]{2,63}")
 KEYCHAIN = "foundry-door"
 GONE = "?"             # never a name
