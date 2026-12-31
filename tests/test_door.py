@@ -471,9 +471,10 @@ class Once(Doors):
     def setUp(self):
         super().setUp()
         self.secret = {"o/my-app": True, "o/my-api": True, "o/hidden": True, "elsewhere/my-api": True}
-        p = mock.patch.object(decisions, "is_private", lambda job: self.secret.get(job.get("remote")))
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in (("is_private", lambda job: self.secret.get(job.get("remote"))), ("LAG", 0)):
+            p = mock.patch.object(decisions, name, value)
+            p.start()
+            self.addCleanup(p.stop)
         self.first = self.job("type=review", "repo=my-app", "remote=o/my-app", "source=" + self.source("m1", "my-app"), "round=1", 'pr={"number": 7, "url": "https://github.com/o/my-app/pull/7"}', slug="one")
         self.question(self.first, "What does a crossfade do?\nA: Nothing\nB: It shows", asked={"door": "bot", "at": 1})
         self.set(self.first, "status=posted", "waiting_on=other", "--chip", "1", "id=1", by="foundry")
@@ -635,6 +636,69 @@ class Once(Doors):
         decisions.decide(a, 1, "Yes", by="door")
         decisions.collect()
         self.assertEqual(decisions.read(b)["questions"][0]["decision"], "Yes")
+
+    def test_the_stand_in_is_one_that_can_still_ask(self):
+        jobs = []
+        for n in range(3):
+            jobs.append(self.job("type=review", "repo=my-api", "remote=o/my-api", "source=" + self.source("s%d" % n, "my-api"), "round=1", 'pr={"number": %d, "head": "a", "url": "x"}' % (20 + n), files={"decision.md": self.ASK % "R-1 Q1"}, slug="w%d" % n))
+            self.posted(jobs[-1])
+        self.set(jobs[0], "status=done", "waiting_on=null", by="foundry")
+        self.board("set", self.first, "status=abandoned")
+        for _ in range(2):
+            decisions.collect()
+            door.tell(self.sessions)
+        self.assertEqual([e["job"] for e in door.events("bot", 0)["events"] if e["event"] == "question"], ["R-3"])
+        self.assertIn("has gone on without it", autostart.notes()[0]["text"])
+        self.board("set", jobs[1], "wait=x")  # the user takes the one that asks: the last one asks for itself
+        decisions.collect()
+        door.tell(self.sessions)
+        self.assertEqual([e["job"] for e in door.events("bot", 0)["events"] if e["event"] == "question"], ["R-3", "R-4"])
+
+    def test_github_does_not_answer(self):
+        decisions.decide(self.first, 1, "Nothing", by="door")
+        d = self.second()
+        self.secret.update({"o/my-app": None, "o/my-api": None})
+        decisions.share()
+        self.assertTrue(repos.read(os.path.join(d, "settled.json"))["questions"])  # kept as it was
+        self.assertNotIn("Nothing", self.posted(d))
+        decisions.collect()
+        self.assertEqual(self.told("question", "decided"), [])
+        self.secret.update({"o/my-app": True, "o/my-api": True})
+        decisions.collect()
+        self.assertEqual([e["event"] for e in self.told("question", "decided")], ["decided"])
+
+    def test_what_github_says_about_a_repo(self):
+        self.doCleanups()
+        for answer, said in (({"private": True}, True), ({"private": False}, False), (reviews.Unreachable("x"), None), (reviews.Held("404"), "refused")):
+            decisions.private.clear()
+            with mock.patch.object(reviews, "gh", side_effect=[answer]):
+                self.assertEqual(decisions.is_private({"remote": "o/x"}), said)
+        a, b = {"remote": "o/a"}, {"remote": "o/b"}
+        for source, target, ok in ((True, True, True), (True, False, False), (False, False, True), ("refused", False, False), (True, "refused", False), (None, False, None), (True, None, None), (None, True, True)):
+            with mock.patch.object(decisions, "is_private", lambda j: source if j is a else target):
+                self.assertIs(decisions.reaches(a, b), ok, (source, target))
+
+    def test_an_answer_found_on_the_pull_request_counts_from_then_on(self):
+        d = self.second()
+        time.sleep(0.02)
+        with open(os.path.join(self.first, "decision.md"), "w") as f:
+            f.write("COMMENT\n\n## Answered on the pull request\n1. It must show, says Alice\n")
+        decisions.found(self.first)
+        self.assertNotIn("It must show", self.posted(d))
+        decisions.collect()
+        self.assertIsNone(decisions.read(d)["questions"][0]["in_review"])
+
+    def test_a_decision_while_a_bugs_report_is_written(self):
+        d = self.job("kind=bug", "repo=my-api", "remote=o/my-api", "source=" + self.source("m2", "my-api"), slug="bug")
+        self.set(d, "status=spec")
+        time.sleep(0.02)
+        decisions.decide(self.first, 1, "It must", by="door")
+        time.sleep(0.02)
+        with open(os.path.join(d, "spec.md"), "w") as f:
+            f.write("# x\n\n## Asked before\n1. R-1 Q1: Does it fade?\n")
+        self.set(d, "status=plan", "waiting_on=you")
+        decisions.collect()
+        self.assertIsNone(decisions.read(d)["questions"][0].get("in_review"))
 
     def test_changed_and_changed_back(self):
         d = self.second()

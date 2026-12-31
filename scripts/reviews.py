@@ -233,13 +233,13 @@ def post_now(job_dir, chosen, leave):
     before = repos.read(os.path.join(job_dir, "round-%d" % n, "review-post.json"))  # of a try that was cut off
     bodies = {body.strip()} | ({str(before.get("body")).strip()} if before.get("commit_id") == head else set())
     review = {"commit_id": head, "event": event, "body": body, "comments": [{"path": p, "line": k, "side": "RIGHT", "body": t} for p, k, t in here]}
+    where = "repos/%s/pulls/%s/reviews" % (job["remote"], pr["number"])
+    # Posted, but not noted, by a try that was cut off: then it is there already.
+    done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() in bodies), None)
     at = os.path.join(job_dir, "round-%d" % n)
     os.makedirs(at, exist_ok=True)
     with open(os.path.join(at, "review-post.json"), "w", encoding="utf-8") as f:
         json.dump(review, f, indent=2, ensure_ascii=False)
-    where = "repos/%s/pulls/%s/reviews" % (job["remote"], pr["number"])
-    # Posted, but not noted, by a try that was cut off: then it is there already.
-    done = next((r for r in gh(job, where + "?per_page=100") if login(r) == me and r.get("commit_id") == head and (r.get("body") or "").strip() in bodies), None)
     done = done or gh(job, "--method", "POST", where, body=review)
     decisions.note_down(job_dir, n, questions, decided, again)
     say(job_dir, "status=posted", "waiting_on=other", "wait=Author's turn · #%s" % pr["number"], "--chip", str(n), "id=%s" % done["id"])

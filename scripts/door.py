@@ -557,6 +557,8 @@ def happened(ref, only, told, d, job, entry, live):
     if r:
         add_("review:%s" % r["id"], "finished", what="review", verdict=event, comments=count, round=r.get("n") or 1, pull_request=pr.get("url"), reason=lambda: fit(ref, only, reviews.reason(d)) if own else "")
     for q in decisions.read(d)["questions"] if own and done else []:
+        if q.get("first") and not decisions.can_ask(job) and "question:%s" % q["id"] not in told:  # it went on without an answer, and the user was told
+            continue
         if q.get("same"):  # asked before, for another job: what came of it is told, and nobody is asked twice
             if q.get("decision") and q.get("decided_by") == "before":
                 add_("decided:%s:%d" % (q["id"], (q.get("decided_at") or 0) * 1000), "decided", number=q["id"], text=lambda q=q: fit(ref, only, decisions.first(q["text"])),

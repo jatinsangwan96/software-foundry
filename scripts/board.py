@@ -447,6 +447,8 @@ def cmd_set(args):
             job["place"] = None  # it is not being built any more, so another job may be (places.py)
         if job.get("status") == "approve" != old:  # what is decided on the product after this, the verdict has not seen
             job["judged"] = time.time()
+        if job.get("status") == "spec" != old:  # nor the report of a bug
+            job["specced"] = time.time()
         job["updated"] = now()
         if job.get("status") != old:
             job["history"] = (job["history"] if isinstance(job.get("history"), list) else []) + [{"at": job["updated"], "status": job.get("status")}]
