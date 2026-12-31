@@ -51,6 +51,10 @@ People may have written more in the chat (`said-later.md`, `held/`). The user sa
 
 **`draft`**: drive.md § escalated, Open as draft PR anyway.
 
+**`do`** at the comments of a teammate: the script has written what the user decided below the comments in `round-N+1/human-review.md`. Log `human-review`, increment `round`, reset `rework_rounds`, and go to **build** for the minor points and what the user decided; then drive.md § pr, later entries, 4.
+
+**`leave`** at the same stop: nothing is left to do. The user answers the comments themselves.
+
 **`merge`**: first `gh pr view <n> --repo <remote> --json state,mergedAt`. Merged already: go on from there and do not merge again. Otherwise check approval and CI again as drive.md § merge says, and merge. When a check no longer holds, do not merge: set the job back to `pr` with what it waits for.
 
 **`deploy`**: first look whether it runs or ran already: `gh run list --repo <remote> --workflow <file> --commit <merge commit> --json status,conclusion,url`. One that is running: follow it. One that succeeded: go on. Otherwise deploy as drive.md says. A failed one is run again only because the user pressed this button after it failed.

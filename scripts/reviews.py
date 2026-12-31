@@ -73,6 +73,10 @@ def gh(job, *args, body=None):
         out = json.loads(p.stdout)
     except ValueError:
         out = None
+    if p.returncode and args[:1] == ("graphql",) and isinstance(out, dict) and isinstance(out.get("data"), dict) and all(isinstance(e, dict) and e.get("type") in ("NOT_FOUND", "FORBIDDEN") and e.get("path") for e in out.get("errors") or [None]):
+        for e in out["errors"]:  # some of what was asked for is not there, or not for this account: that is None as a whole, never half of it. The rest is good
+            out["data"][e["path"][0]] = None
+        return out
     if p.returncode or out is None:
         said = out.get("message") if isinstance(out, dict) else ""
         if not re.search(r"HTTP 4\d\d", p.stderr) or "HTTP 429" in p.stderr or "rate limit" in (said or "").lower():

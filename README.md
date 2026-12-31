@@ -133,6 +133,7 @@ scripts/sessions.py            starts background Claude sessions; used by starts
 scripts/starts.py              starts backlog requests, and remembers which session has which
 scripts/connections.py         who holds a key, and which repos it opens
 scripts/door.py                requests and events for programs that hold a key
+scripts/follow.py              watches the pull requests of open jobs, and says what comes next
 scripts/proposals.py           rules that people proposed through the door, until you weighed them
 scripts/launchd.py             keeps the page server running from login on (macOS)
 scripts/autostart.py           which requests start by themselves, the limits, the pause, and notes to you

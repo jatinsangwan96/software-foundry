@@ -21,7 +21,7 @@ The orchestrator is the skill running in the user's session: `new`, `next`, `rev
 | 10 | ship | retro (pre-PR) | `foundry:foundry-retro` | just before the PR opens | `retro.md`, proposed lessons |
 | 11 | ship | review request | orchestrator via `notify/<via>.md` | the PR is ready and config `review.required` | message sent |
 | 12 | ship | human review | another developer | — | `human-review-N.md`, pulled by `status` |
-| ◆ | stop | **merge?** | user | an approval newer than the last commit, plus green CI | merged |
+| ◆ | stop | **merge?** | user | an approval of the last commit, plus green CI | merged |
 | ◆ | stop | **deploy?** | user | config has a `deploy` entry for the target | deployed |
 | 13 | end | closing retro | `foundry:foundry-retro` | the job reaches `on-dev`, `live`, `done` or `abandoned` | `retro.md` (appended) |
 

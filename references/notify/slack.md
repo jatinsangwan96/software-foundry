@@ -9,4 +9,8 @@ Used when config `review.via` is `"slack"`. It sends through the Slack connector
 
 Send it once per PR when it becomes ready for review. After a new round pushes, reply in the same thread ("Updated: round N, <one line>") rather than posting a new message.
 
+## After new commits
+
+When comments of a teammate led to new commits, reply once in the thread of the last `review_requests` entry that was sent for this pull request: `<@USERID> the changes you asked for are in: <one line of what changed> · <the commit's address>`, with everyone whose comments they answer. Find a person by the name on their GitHub profile (`gh api users/<login> --jq .name`) or their login with `slack_search_users`. With nobody watching, tag only who matches exactly one person, and write any other name without a tag. Without such a thread, send nothing new to the channel: say in `wait` that they were not told.
+
 Other adapters, such as Teams or Discord, implement the same contract: **send(message, channel) → ref** and **reply(ref, message)**.

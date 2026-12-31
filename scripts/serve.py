@@ -62,6 +62,7 @@ import autostart  # noqa: E402
 import connections  # noqa: E402
 import decisions  # noqa: E402
 import door  # noqa: E402
+import follow  # noqa: E402
 import launchd  # noqa: E402
 import places  # noqa: E402
 from sessions import clean_env, everyone, running  # noqa: E402
@@ -423,7 +424,7 @@ def round_(sessions):
         except OSError:  # another server is at it
             return False
         for what, do in (("post a review", lambda: autostart.finish(sessions)), ("read the product questions of a bug", decisions.collect), ("bring back what was decided", decisions.bring),
-                         ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill), ("tell the door what is new", lambda: door.tell(sessions)), ("look for a newer version", newer)):
+                         ("follow the pull requests", lambda: follow.look(sessions)), ("start a request", lambda: autostart.tick(sessions)), ("start a waiting build", places.fill), ("tell the door what is new", lambda: door.tell(sessions)), ("look for a newer version", newer)):
             try:
                 do()
             except (Exception, SystemExit) as x:
